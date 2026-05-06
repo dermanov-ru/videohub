@@ -301,6 +301,8 @@ def run_ffmpeg(video_id: str, video: dict[str, Any]) -> tuple[bool, str]:
         "-nostats",
         "-codec:v",
         "libx264",
+        "-preset",
+        "veryfast",
         "-codec:a",
         "aac",
         "-hls_time",
