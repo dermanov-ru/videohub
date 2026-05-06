@@ -14,6 +14,8 @@ $errors = [];
 $maxUploadBytes = UploadLimits::MAX_BYTES;
 $maxUploadSizeLabel = UploadLimits::LABEL;
 $isAjaxUpload = strcasecmp((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? ''), 'XMLHttpRequest') === 0;
+$uploadServicePublicUrl = app_config()->uploadServicePublicUrl;
+$videoAccept = VideoContainerRules::htmlAcceptAttribute();
 
 /**
  * @param array<string, mixed> $payload
@@ -31,9 +33,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $title = trim((string) ($_POST['title'] ?? ''));
     $categoryId = (int) ($_POST['category_id'] ?? 0);
     $categoryIds = array_map(static fn (Category $category): int => $category->id, $categories);
+    $resolvedExt = null;
 
     if (!is_array($file)) {
-        $errors[] = 'Выберите MP4-файл для загрузки.';
+        $errors[] = 'Выберите видеофайл для загрузки.';
     } elseif (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
         $errors[] = UploadError::fromCode((int) ($file['error'] ?? UPLOAD_ERR_NO_FILE))->message();
     } elseif (!is_uploaded_file((string) $file['tmp_name'])) {
@@ -42,15 +45,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors[] = 'Файл превышает лимит ' . $maxUploadSizeLabel . '.';
     } else {
         $originalName = (string) $file['name'];
-        $extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
-        $mimeType = function_exists('mime_content_type') ? (string) mime_content_type((string) $file['tmp_name']) : '';
-
-        if ($extension !== 'mp4') {
-            $errors[] = 'Поддерживаются только файлы с расширением .mp4.';
-        }
-
-        if ($mimeType !== '' && !in_array($mimeType, ['video/mp4', 'application/mp4', 'video/quicktime'], true)) {
-            $errors[] = 'Файл не похож на MP4-видео. MIME type: ' . $mimeType;
+        $resolvedExt = VideoContainerRules::normalizeExtensionFromFilename($originalName);
+        if ($resolvedExt === null) {
+            $errors[] = 'Поддерживаются только популярные видеоформаты (MP4, MOV, WebM, MKV и др.).';
+        } else {
+            $mimeErr = VideoContainerRules::validateFileOnDisk((string) $file['tmp_name'], $resolvedExt);
+            if ($mimeErr !== null) {
+                $errors[] = $mimeErr;
+            }
         }
     }
 
@@ -58,10 +60,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors[] = 'Выберите категорию видео.';
     }
 
-    if ($errors === []) {
+    if ($errors === [] && $resolvedExt !== null && is_array($file)) {
         $id = bin2hex(random_bytes(8));
         $safeTitle = $title !== '' ? $title : pathinfo((string) $file['name'], PATHINFO_FILENAME);
-        $originalRelativePath = 'storage/originals/' . $id . '.mp4';
+        $originalRelativePath = 'storage/originals/' . $id . '.' . $resolvedExt;
         $hlsRelativeDirectory = 'storage/hls/' . $id;
         $hlsRelativePlaylist = $hlsRelativeDirectory . '/index.m3u8';
         $originalAbsolutePath = public_path($originalRelativePath);
@@ -80,62 +82,62 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($selectedCategory === null) {
                 $errors[] = 'Выберите категорию видео.';
             } else {
-            $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
-            $video = new Video(
-                id: $id,
-                categoryId: $categoryId,
-                categoryName: $selectedCategory->name,
-                categorySlug: $selectedCategory->slug,
-                title: $safeTitle,
-                originalFilename: (string) $file['name'],
-                originalPath: $originalRelativePath,
-                hlsPlaylistPath: $hlsRelativePlaylist,
-                thumbnailPath: null,
-                previewPath: null,
-                status: VideoStatus::Queued,
-                progressPercent: 0,
-                ffmpegLog: '',
-                queuedAt: $now,
-                processingStartedAt: null,
-                processedAt: null,
-                createdAt: $now,
-                updatedAt: $now,
-            );
+                $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+                $video = new Video(
+                    id: $id,
+                    categoryId: $categoryId,
+                    categoryName: $selectedCategory->name,
+                    categorySlug: $selectedCategory->slug,
+                    title: $safeTitle,
+                    originalFilename: (string) $file['name'],
+                    originalPath: $originalRelativePath,
+                    hlsPlaylistPath: $hlsRelativePlaylist,
+                    thumbnailPath: null,
+                    previewPath: null,
+                    status: VideoStatus::Queued,
+                    progressPercent: 0,
+                    ffmpegLog: '',
+                    queuedAt: $now,
+                    processingStartedAt: null,
+                    processedAt: null,
+                    createdAt: $now,
+                    updatedAt: $now,
+                );
 
-            $repository->create($video);
+                $repository->create($video);
 
-            try {
-                app_publisher()->publishVideo($id);
-                $watchUrl = 'watch.php?id=' . urlencode($id);
-                if ($isAjaxUpload) {
-                    header('Location: ' . $watchUrl);
-                    upload_json_response(200, [
-                        'ok' => true,
-                        'video_id' => $id,
-                        'watch_url' => $watchUrl,
+                try {
+                    app_publisher()->publishVideo($id);
+                    $watchUrl = 'watch.php?id=' . urlencode($id);
+                    if ($isAjaxUpload) {
+                        header('Location: ' . $watchUrl);
+                        upload_json_response(200, [
+                            'ok' => true,
+                            'video_id' => $id,
+                            'watch_url' => $watchUrl,
+                        ]);
+                    }
+
+                    redirect($watchUrl);
+                } catch (Throwable $exception) {
+                    $errorMessage = 'Could not enqueue video job: ' . $exception->getMessage();
+                    $repository->update($id, [
+                        'status' => VideoStatus::Failed,
+                        'ffmpeg_log' => $errorMessage,
+                        'processed_at' => gmdate(DATE_ATOM),
                     ]);
+
+                    if ($isAjaxUpload) {
+                        upload_json_response(500, [
+                            'ok' => false,
+                            'errors' => [$errorMessage],
+                            'video_id' => $id,
+                            'watch_url' => 'watch.php?id=' . urlencode($id),
+                        ]);
+                    }
+
+                    redirect('watch.php?id=' . urlencode($id));
                 }
-
-                redirect($watchUrl);
-            } catch (Throwable $exception) {
-                $errorMessage = 'Could not enqueue video job: ' . $exception->getMessage();
-                $repository->update($id, [
-                    'status' => VideoStatus::Failed,
-                    'ffmpeg_log' => $errorMessage,
-                    'processed_at' => gmdate(DATE_ATOM),
-                ]);
-
-                if ($isAjaxUpload) {
-                    upload_json_response(500, [
-                        'ok' => false,
-                        'errors' => [$errorMessage],
-                        'video_id' => $id,
-                        'watch_url' => 'watch.php?id=' . urlencode($id),
-                    ]);
-                }
-
-                redirect('watch.php?id=' . urlencode($id));
-            }
             }
         }
     }
@@ -166,7 +168,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <div class="upload-showcase">
             <p class="eyebrow">Async video pipeline</p>
             <h1>Загрузить видео</h1>
-            <p class="muted">MP4 попадёт в RabbitMQ, Python worker создаст HLS и thumbnail, а статус обработки будет обновляться автоматически.</p>
+            <p class="muted">Видео попадёт в RabbitMQ, Python worker создаст HLS и thumbnail, а статус обработки будет обновляться автоматически.</p>
 
             <div class="pipeline-card">
                 <div>
@@ -191,7 +193,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <div class="upload-card-header">
                 <p class="eyebrow">Новый ролик</p>
                 <h2>Добавить в ленту</h2>
-                <p class="muted">Поддерживаются MP4-файлы до <?= e($maxUploadSizeLabel) ?>.</p>
+                <p class="muted">Поддерживаются популярные видеоформаты до <?= e($maxUploadSizeLabel) ?>.</p>
+                <?php if ($uploadServicePublicUrl === null): ?>
+                    <p class="muted">Чанковая загрузка через отдельный сервис отключена (не задан <code>UPLOAD_SERVICE_PUBLIC_URL</code> для приложения). Используется загрузка через PHP; для очень больших файлов задайте URL сервиса в окружении.</p>
+                <?php endif; ?>
             </div>
 
             <?php if ($errors !== []): ?>
@@ -224,10 +229,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 </label>
 
                 <label class="file-drop">
-                    <span class="file-drop-icon">MP4</span>
+                    <span class="file-drop-icon">Видео</span>
                     <strong id="file-drop-title">Выберите видео или перетащите файл</strong>
                     <span id="file-drop-name">Файл ещё не выбран</span>
-                    <input type="file" name="video" accept="video/mp4,.mp4" required>
+                    <input type="file" name="video" accept="<?= e($videoAccept) ?>" required>
                 </label>
 
                 <button type="submit">Загрузить и поставить в очередь</button>
@@ -247,6 +252,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <script>
     const maxUploadBytes = <?= (int) $maxUploadBytes ?>;
     const maxUploadSizeLabel = '<?= e($maxUploadSizeLabel) ?>';
+    const uploadServiceBase = <?= json_encode($uploadServicePublicUrl, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
     const form = document.getElementById('upload-form');
     const fileInput = form.querySelector('input[type="file"]');
     const fileDropName = document.getElementById('file-drop-name');
@@ -255,7 +261,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     const progressLabel = document.getElementById('upload-progress-label');
     const progressPercent = document.getElementById('upload-progress-percent');
     const progressDetails = document.getElementById('upload-progress-details');
-    const submitButton = form.querySelector('button[type="submit"]');
     const formControls = form.querySelectorAll('input, select, button');
 
     function formatFileSize(bytes) {
@@ -299,6 +304,127 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         return false;
     }
 
+    function setProgressUpload(percent, label, details) {
+        progressBar.value = percent;
+        progressPercent.textContent = `${percent}%`;
+        progressLabel.textContent = label;
+        progressDetails.textContent = details;
+    }
+
+    async function readErrorMessage(response) {
+        const text = await response.text();
+        try {
+            const data = JSON.parse(text);
+            if (data && Array.isArray(data.errors) && data.errors.length > 0) {
+                return data.errors.join(' ');
+            }
+            if (data && data.error) {
+                return data.error;
+            }
+        } catch (e) {
+            /* ignore */
+        }
+        return text || `HTTP ${response.status}`;
+    }
+
+    function redirectToWatch(watchUrl) {
+        if (!watchUrl) {
+            return;
+        }
+        progressBar.value = 100;
+        progressPercent.textContent = '100%';
+        progressLabel.textContent = 'Файл загружен. Задача поставлена в очередь.';
+        progressDetails.textContent = 'Переходим на страницу статуса обработки...';
+        window.location.href = watchUrl;
+        window.setTimeout(() => {
+            window.location.replace(watchUrl);
+        }, 500);
+    }
+
+    async function submitViaChunkUpload(file) {
+        const base = String(uploadServiceBase).replace(/\/$/, '');
+        progressPanel.hidden = false;
+        setFormDisabled(true);
+        setProgressUpload(0, 'Создаём сессию загрузки...', 'Подключение к сервису загрузки...');
+
+        const createRes = await fetch(`${base}/v1/uploads`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ filename: file.name, total_size: file.size }),
+        });
+        if (!createRes.ok) {
+            showUploadError(await readErrorMessage(createRes));
+            return;
+        }
+        const createData = await createRes.json();
+        const uploadId = createData.upload_id;
+        const extension = createData.extension || '';
+        const hint = Number(createData.chunk_size_hint) > 0 ? Number(createData.chunk_size_hint) : 8 * 1024 * 1024;
+        const total = file.size;
+        let offset = 0;
+
+        while (offset < total) {
+            const end = Math.min(offset + hint, total) - 1;
+            const chunk = file.slice(offset, end + 1);
+            const range = `bytes ${offset}-${end}/${total}`;
+            const putRes = await fetch(`${base}/v1/uploads/${encodeURIComponent(uploadId)}/chunk`, {
+                method: 'PUT',
+                headers: { 'Content-Range': range },
+                body: chunk,
+            });
+            if (!putRes.ok) {
+                showUploadError(await readErrorMessage(putRes));
+                return;
+            }
+            offset = end + 1;
+            const pct = total > 0 ? Math.round((offset / total) * 90) : 0;
+            setProgressUpload(pct, 'Загрузка видео на сервер...', `Отправлено ${formatFileSize(offset)} из ${formatFileSize(total)}`);
+        }
+
+        setProgressUpload(92, 'Завершение загрузки файла...', 'Проверка целостности на сервере...');
+        const completeRes = await fetch(`${base}/v1/uploads/${encodeURIComponent(uploadId)}/complete`, { method: 'POST' });
+        if (!completeRes.ok) {
+            showUploadError(await readErrorMessage(completeRes));
+            return;
+        }
+
+        const titleInput = form.querySelector('input[name="title"]');
+        const categorySelect = form.querySelector('select[name="category_id"]');
+        const registerBody = {
+            upload_id: uploadId,
+            title: titleInput ? titleInput.value : '',
+            category_id: categorySelect ? Number(categorySelect.value) : 0,
+            original_filename: file.name,
+            original_extension: extension,
+        };
+
+        setProgressUpload(96, 'Регистрация видео...', 'Сохранение в каталог и постановка в очередь...');
+        const regRes = await fetch('upload_register.php', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                Accept: 'application/json',
+            },
+            body: JSON.stringify(registerBody),
+        });
+        const regText = await regRes.text();
+        let regData = null;
+        try {
+            regData = JSON.parse(regText);
+        } catch (e) {
+            regData = null;
+        }
+        if (!regRes.ok || !regData || !regData.ok) {
+            const msg = regData && Array.isArray(regData.errors) && regData.errors.length > 0
+                ? regData.errors.join(' ')
+                : regText || 'Ошибка регистрации видео.';
+            showUploadError(msg);
+            return;
+        }
+        redirectToWatch(regData.watch_url || '');
+    }
+
     fileInput.addEventListener('change', () => {
         if (fileInput.files.length === 0) {
             fileDropName.textContent = 'Файл ещё не выбран';
@@ -322,6 +448,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         const file = fileInput.files[0] || null;
         if (!validateSelectedFileSize(file)) {
+            return;
+        }
+
+        if (uploadServiceBase) {
+            submitViaChunkUpload(file).catch(() => {
+                showUploadError('Проверьте соединение и попробуйте ещё раз.');
+            });
             return;
         }
 
@@ -374,7 +507,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             return request.getResponseHeader('Location') || '';
         }
 
-        function redirectToWatch(watchUrl) {
+        function redirectMultipart(watchUrl) {
             if (redirectStarted || watchUrl === '') {
                 return false;
             }
@@ -384,7 +517,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             progressPercent.textContent = '100%';
             progressLabel.textContent = 'Файл загружен. Задача поставлена в очередь.';
             progressDetails.textContent = 'Переходим на страницу статуса обработки...';
-            console.info('Upload completed. Received watch URL for processing status page:', watchUrl);
             window.location.href = watchUrl;
             window.setTimeout(() => {
                 window.location.replace(watchUrl);
@@ -400,11 +532,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             responseHandled = true;
             const data = parseUploadResponse();
 
-            if (request.status >= 200 && request.status < 300 && data && data.ok && redirectToWatch(watchUrlFromResponse(data))) {
+            if (request.status >= 200 && request.status < 300 && data && data.ok && redirectMultipart(watchUrlFromResponse(data))) {
                 return;
             }
 
-            if (request.status >= 200 && request.status < 300 && redirectToWatch(watchUrlFromResponse(data))) {
+            if (request.status >= 200 && request.status < 300 && redirectMultipart(watchUrlFromResponse(data))) {
                 return;
             }
 

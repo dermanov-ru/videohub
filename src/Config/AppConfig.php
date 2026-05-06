@@ -17,11 +17,17 @@ final readonly class AppConfig
         public string $rabbitQueue,
         public float $rabbitConnectionTimeout,
         public float $rabbitReadWriteTimeout,
+        public ?string $uploadServicePublicUrl,
     ) {
     }
 
     public static function fromEnv(): self
     {
+        $uploadRaw = getenv('UPLOAD_SERVICE_PUBLIC_URL');
+        $uploadUrl = ($uploadRaw === false || trim((string) $uploadRaw) === '')
+            ? null
+            : rtrim(trim((string) $uploadRaw), '/');
+
         return new self(
             mysqlHost: (string) (getenv('MYSQL_HOST') ?: 'mysql'),
             mysqlPort: (string) (getenv('MYSQL_PORT') ?: '3306'),
@@ -35,6 +41,7 @@ final readonly class AppConfig
             rabbitQueue: (string) (getenv('RABBITMQ_QUEUE') ?: 'video_transcoding'),
             rabbitConnectionTimeout: self::envFloat('RABBITMQ_CONNECTION_TIMEOUT', 3.0),
             rabbitReadWriteTimeout: self::envFloat('RABBITMQ_READ_WRITE_TIMEOUT', 3.0),
+            uploadServicePublicUrl: $uploadUrl,
         );
     }
 

@@ -16,6 +16,8 @@ require_once __DIR__ . '/Domain/Category.php';
 require_once __DIR__ . '/Domain/Video.php';
 require_once __DIR__ . '/Config/AppConfig.php';
 require_once __DIR__ . '/Config/UploadLimits.php';
+require_once __DIR__ . '/VideoContainerRules.php';
+require_once __DIR__ . '/VideoUploadRegistration.php';
 require_once __DIR__ . '/Database.php';
 require_once __DIR__ . '/VideoRepository.php';
 require_once __DIR__ . '/VideoProcessor.php';

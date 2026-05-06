@@ -20,6 +20,36 @@ import (
 
 var contentRangeRe = regexp.MustCompile(`(?i)^bytes\s+(\d+)-(\d+)/(\d+)\s*$`)
 
+// allowedExts must stay in sync with VideoContainerRules::EXTENSION_SET in PHP (src/VideoContainerRules.php).
+var allowedExts = map[string]struct{}{
+	"mp4": {}, "m4v": {}, "mov": {}, "3gp": {}, "3g2": {},
+	"mkv": {}, "webm": {},
+	"ts": {}, "m2ts": {},
+	"avi": {}, "wmv": {}, "asf": {}, "flv": {},
+	"mpeg": {}, "mpg": {},
+	"ogv": {},
+}
+
+func normalizeExtFromFilename(filename string) (string, error) {
+	base := filepath.Base(strings.ReplaceAll(filename, "\\", "/"))
+	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(base)), ".")
+	if ext == "" {
+		return "", errors.New("filename must include an extension")
+	}
+	if len(ext) > 10 {
+		return "", errors.New("extension too long")
+	}
+	for _, c := range ext {
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') {
+			return "", errors.New("invalid extension characters")
+		}
+	}
+	if _, ok := allowedExts[ext]; !ok {
+		return "", fmt.Errorf("unsupported extension: .%s", ext)
+	}
+	return ext, nil
+}
+
 type config struct {
 	ListenAddr    string
 	OriginalsDir  string
@@ -65,6 +95,7 @@ type createUploadRequest struct {
 
 type createUploadResponse struct {
 	UploadID       string `json:"upload_id"`
+	Extension      string `json:"extension"`
 	ChunkSizeHint  int64  `json:"chunk_size_hint"`
 	MaxUploadBytes int64  `json:"max_upload_bytes"`
 }
@@ -76,6 +107,7 @@ type errorResponse struct {
 type uploadSession struct {
 	mu        sync.Mutex
 	id        string
+	ext       string
 	totalSize int64
 	tempPath  string
 	filename  string
@@ -139,6 +171,11 @@ func (s *sessionStore) handleCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errorResponse{Error: fmt.Sprintf("total_size exceeds max %d bytes", s.cfg.MaxUpload)})
 		return
 	}
+	ext, err := normalizeExtFromFilename(req.Filename)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
 	id, err := randomID()
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "could not generate upload id"})
@@ -147,6 +184,7 @@ func (s *sessionStore) handleCreate(w http.ResponseWriter, r *http.Request) {
 	tempPath := filepath.Join(s.cfg.OriginalsDir, id+".part")
 	sess := &uploadSession{
 		id:        id,
+		ext:       ext,
 		totalSize: req.TotalSize,
 		tempPath:  tempPath,
 		filename:  req.Filename,
@@ -164,6 +202,7 @@ func (s *sessionStore) handleCreate(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusCreated, createUploadResponse{
 		UploadID:       id,
+		Extension:      ext,
 		ChunkSizeHint:  s.cfg.ChunkSizeHint,
 		MaxUploadBytes: s.cfg.MaxUpload,
 	})
@@ -290,6 +329,7 @@ type completeResponse struct {
 	OK        bool   `json:"ok"`
 	Path      string `json:"path"`
 	UploadID  string `json:"upload_id"`
+	Extension string `json:"extension"`
 	Bytes     int64  `json:"bytes"`
 }
 
@@ -327,7 +367,7 @@ func (s *sessionStore) handleComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	finalPath := filepath.Join(s.cfg.OriginalsDir, id+".mp4")
+	finalPath := filepath.Join(s.cfg.OriginalsDir, id+"."+sess.ext)
 	if err := os.Rename(sess.tempPath, finalPath); err != nil {
 		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "finalize: " + err.Error()})
 		return
@@ -338,10 +378,11 @@ func (s *sessionStore) handleComplete(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 
 	writeJSON(w, http.StatusOK, completeResponse{
-		OK:       true,
-		Path:     finalPath,
-		UploadID: id,
-		Bytes:    fi.Size(),
+		OK:        true,
+		Path:      finalPath,
+		UploadID:  id,
+		Extension: sess.ext,
+		Bytes:     fi.Size(),
 	})
 }
 

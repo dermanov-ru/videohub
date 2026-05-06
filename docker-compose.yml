@@ -20,6 +20,7 @@ services:
       MYSQL_DATABASE: video_hls_demo
       MYSQL_USER: video_app
       MYSQL_PASSWORD: video_app_password
+      UPLOAD_SERVICE_PUBLIC_URL: http://localhost:8095
     ports:
       - "8080:8000"
     volumes:
@@ -37,6 +38,8 @@ services:
     environment:
       UPLOAD_LISTEN: ":8090"
       UPLOAD_ORIGINALS_DIR: /app/public/storage/originals
+      UPLOAD_MAX_BYTES: "1073741824"
+      UPLOAD_CORS_ALLOW_ORIGIN: http://localhost:8080
     volumes:
       - .:/app
     restart: unless-stopped

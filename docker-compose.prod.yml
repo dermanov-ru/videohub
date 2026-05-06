@@ -20,6 +20,8 @@ services:
       MYSQL_DATABASE: video_hls_demo
       MYSQL_USER: video_app
       MYSQL_PASSWORD: video_app_password
+      # Браузер ходит на upload-service с хоста пользователя (тот же хост, порт 8095).
+      UPLOAD_SERVICE_PUBLIC_URL: http://sl-2.dermanov.ru:8095
     ports:
       - "6969:8000"
     volumes:
@@ -37,6 +39,9 @@ services:
     environment:
       UPLOAD_LISTEN: ":8090"
       UPLOAD_ORIGINALS_DIR: /app/public/storage/originals
+      UPLOAD_MAX_BYTES: "1073741824"
+      # Origin страницы приложения (upload.php и т.д.).
+      UPLOAD_CORS_ALLOW_ORIGIN: http://sl-2.dermanov.ru:6969
     volumes:
       - .:/app
     restart: unless-stopped
