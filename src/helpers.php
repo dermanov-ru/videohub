@@ -55,6 +55,7 @@ function ensure_app_directories(): void
         data_path(),
         public_path('storage/originals'),
         public_path('storage/hls'),
+        public_path('storage/thumbnails'),
     ];
 
     foreach ($directories as $directory) {

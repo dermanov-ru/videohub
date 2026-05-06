@@ -1,6 +1,8 @@
 /public/storage/originals/*
 /public/storage/hls/*
+/public/storage/thumbnails/*
 !/public/storage/originals/.gitkeep
 !/public/storage/hls/.gitkeep
+!/public/storage/thumbnails/.gitkeep
 /vendor/
 /data/videos.json.lock

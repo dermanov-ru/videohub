@@ -20,11 +20,17 @@ if ($video === null) {
 }
 
 $status = (string) ($video['status'] ?? 'unknown');
+$progressPercent = match ($status) {
+    'ready' => 100,
+    'failed' => (int) ($video['progress_percent'] ?? 0),
+    default => max(0, min(100, (int) ($video['progress_percent'] ?? 0))),
+};
 
 echo json_encode([
     'id' => $video['id'] ?? null,
     'status' => $status,
     'label' => status_label($status),
+    'progress_percent' => $progressPercent,
     'watch_url' => 'watch.php?id=' . urlencode((string) ($video['id'] ?? '')),
     'updated_at' => $video['updated_at'] ?? null,
     'queued_at' => $video['queued_at'] ?? null,

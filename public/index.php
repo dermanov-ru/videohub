@@ -18,50 +18,83 @@ $videos = app_repository()->all();
 </head>
 <body>
 <main class="container">
-    <header class="hero">
+    <header class="hero social-hero">
         <div>
-            <p class="eyebrow">PHP 8 + FFmpeg + HLS.js</p>
-            <h1>Video HLS Demo</h1>
-            <p class="muted">Минимальный учебный streaming pipeline: загрузка MP4, генерация HLS и playback в браузере.</p>
+            <p class="eyebrow">PHP 8 + RabbitMQ + Python worker + HLS.js</p>
+            <h1>Video Feed</h1>
+            <p class="muted">Загружайте видео, следите за обработкой и смотрите готовые HLS-ролики в формате социальной ленты.</p>
         </div>
         <a class="button" href="upload.php">Загрузить видео</a>
     </header>
 
-    <section class="card">
-        <h2>Видео</h2>
+    <section class="feed-section">
+        <div class="section-heading">
+            <div>
+                <p class="eyebrow">Лента</p>
+                <h2>Видео</h2>
+            </div>
+            <p class="muted">Демо-карточки с заглушками социальных действий.</p>
+        </div>
 
         <?php if ($videos === []): ?>
-            <p class="empty">Пока нет загруженных видео.</p>
+            <div class="card empty-state">
+                <h3>Пока нет загруженных видео</h3>
+                <p class="muted">Добавьте первый MP4-файл, и он появится в этой ленте после постановки в очередь.</p>
+                <a class="button" href="upload.php">Загрузить видео</a>
+            </div>
         <?php else: ?>
-            <div class="video-list">
+            <div class="social-feed">
                 <?php foreach ($videos as $video): ?>
-                    <article class="video-card">
-                        <div>
-                            <h3><?= e((string) ($video['title'] ?? 'Untitled')) ?></h3>
-                            <p class="muted">
-                                <?= e((string) ($video['original_filename'] ?? 'unknown.mp4')) ?>
-                                · <?= e((string) ($video['created_at'] ?? '')) ?>
-                            </p>
+                    <?php
+                    $status = (string) ($video['status'] ?? 'unknown');
+                    $videoId = (string) ($video['id'] ?? '');
+                    $title = (string) ($video['title'] ?? 'Untitled');
+                    $isReady = $status === 'ready';
+                    $targetUrl = 'watch.php?id=' . urlencode($videoId);
+                    $thumbnailPath = (string) ($video['thumbnail_path'] ?? '');
+                    $thumbnailStyle = $thumbnailPath !== '' ? "background-image: linear-gradient(180deg, transparent 0%, rgb(0 0 0 / 18%) 45%, rgb(0 0 0 / 76%) 100%), url('" . e($thumbnailPath) . "');" : '';
+                    ?>
+                    <article class="feed-card">
+                        <a class="feed-poster<?= $thumbnailPath !== '' ? ' has-thumbnail' : '' ?>" href="<?= e($targetUrl) ?>" aria-label="<?= e($isReady ? 'Смотреть видео' : 'Открыть статус обработки') ?>" style="<?= $thumbnailStyle ?>">
+                            <span class="poster-glow"></span>
+                            <span class="poster-label"><?= e($isReady ? 'HLS ready' : status_label($status)) ?></span>
+                            <span class="poster-play"><?= e($isReady ? 'Play' : 'Status') ?></span>
+                        </a>
+
+                        <div class="feed-content">
+                            <div class="feed-copy">
+                                <span class="status status-<?= e($status) ?>"><?= e(status_label($status)) ?></span>
+                                <h3><?= e($title) ?></h3>
+                                <p class="muted">
+                                    <?= e((string) ($video['original_filename'] ?? 'unknown.mp4')) ?>
+                                </p>
+                                <p class="feed-meta">
+                                    Загружено: <?= e((string) ($video['created_at'] ?? '')) ?>
+                                </p>
+                            </div>
+
+                            <div class="feed-actions" aria-label="Социальные действия">
+                                <button type="button" class="social-action" disabled>
+                                    <span>Like</span>
+                                    <strong>Нравится</strong>
+                                </button>
+                                <button type="button" class="social-action" disabled>
+                                    <span>Share</span>
+                                    <strong>Поделиться</strong>
+                                </button>
+                                <a class="social-action primary-action" href="<?= e($targetUrl) ?>">
+                                    <span><?= e($isReady ? 'Watch' : 'Status') ?></span>
+                                    <strong><?= e($isReady ? 'Смотреть' : 'Статус') ?></strong>
+                                </a>
+                            </div>
                         </div>
 
-                        <span class="status status-<?= e((string) ($video['status'] ?? 'unknown')) ?>">
-                            <?= e(status_label((string) ($video['status'] ?? 'unknown'))) ?>
-                        </span>
-
-                        <div class="actions">
-                            <?php if (($video['status'] ?? '') === 'ready'): ?>
-                                <a href="watch.php?id=<?= urlencode((string) $video['id']) ?>">Смотреть</a>
-                            <?php else: ?>
-                                <a href="watch.php?id=<?= urlencode((string) $video['id']) ?>">Статус</a>
-                            <?php endif; ?>
-
-                            <?php if (($video['ffmpeg_log'] ?? '') !== ''): ?>
-                                <details>
-                                    <summary>FFmpeg log</summary>
-                                    <pre><?= e((string) $video['ffmpeg_log']) ?></pre>
-                                </details>
-                            <?php endif; ?>
-                        </div>
+                        <?php if (($video['ffmpeg_log'] ?? '') !== ''): ?>
+                            <details class="feed-log">
+                                <summary>FFmpeg log</summary>
+                                <pre><?= e((string) $video['ffmpeg_log']) ?></pre>
+                            </details>
+                        <?php endif; ?>
                     </article>
                 <?php endforeach; ?>
             </div>
