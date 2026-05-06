@@ -130,6 +130,17 @@ button:disabled {
     opacity: 0.7;
 }
 
+.button.button-danger,
+button.button-danger {
+    background: #b91c1c;
+    color: #fff;
+}
+
+.button.button-danger:hover,
+button.button-danger:hover {
+    filter: brightness(1.08);
+}
+
 .form {
     display: grid;
     gap: 18px;

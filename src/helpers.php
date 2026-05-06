@@ -95,3 +95,109 @@ function status_label(string $status): string
         default => $status,
     };
 }
+
+/**
+ * Remove a directory tree. Caller must ensure $path is intended for deletion.
+ */
+function remove_directory_recursive(string $path): void
+{
+    if (!is_dir($path)) {
+        return;
+    }
+
+    $items = scandir($path);
+    if ($items === false) {
+        return;
+    }
+
+    foreach ($items as $item) {
+        if ($item === '.' || $item === '..') {
+            continue;
+        }
+
+        $full = $path . DIRECTORY_SEPARATOR . $item;
+        if (is_dir($full)) {
+            remove_directory_recursive($full);
+        } elseif (is_file($full)) {
+            unlink($full);
+        }
+    }
+
+    rmdir($path);
+}
+
+/**
+ * Resolve a path relative to public/ to an absolute path only if it lies under public/storage/.
+ *
+ * @return non-empty-string|null
+ */
+function resolve_safe_public_storage_path(string $relativePath): ?string
+{
+    $relative = ltrim(str_replace('\\', '/', $relativePath), '/');
+    if ($relative === '' || str_contains($relative, '..')) {
+        return null;
+    }
+
+    $absolute = public_path($relative);
+    $storageRoot = realpath(public_path('storage'));
+    if ($storageRoot === false) {
+        return null;
+    }
+
+    if (!file_exists($absolute)) {
+        return null;
+    }
+
+    $resolved = realpath($absolute);
+    if ($resolved === false) {
+        return null;
+    }
+
+    $prefix = $storageRoot . DIRECTORY_SEPARATOR;
+    if ($resolved !== $storageRoot && !str_starts_with($resolved, $prefix)) {
+        return null;
+    }
+
+    return $resolved;
+}
+
+/**
+ * Delete original, HLS directory, thumbnail and preview for a video row (paths from DB).
+ *
+ * @param array<string, mixed> $video
+ */
+function delete_video_storage_artifacts(array $video): void
+{
+    $originalPath = (string) ($video['original_path'] ?? '');
+    $resolvedOriginal = resolve_safe_public_storage_path($originalPath);
+    if ($resolvedOriginal !== null && is_file($resolvedOriginal)) {
+        unlink($resolvedOriginal);
+    }
+
+    $playlistPath = (string) ($video['hls_playlist_path'] ?? '');
+    if ($playlistPath !== '') {
+        $hlsDirRelative = dirname(str_replace('\\', '/', $playlistPath));
+        if ($hlsDirRelative !== '.' && $hlsDirRelative !== '') {
+            $resolvedDir = resolve_safe_public_storage_path($hlsDirRelative);
+            if ($resolvedDir !== null && is_dir($resolvedDir)) {
+                remove_directory_recursive($resolvedDir);
+            }
+        }
+    }
+
+    $thumbnailPath = $video['thumbnail_path'] ?? null;
+    if (is_string($thumbnailPath) && $thumbnailPath !== '') {
+        $resolvedThumb = resolve_safe_public_storage_path($thumbnailPath);
+        if ($resolvedThumb !== null && is_file($resolvedThumb)) {
+            unlink($resolvedThumb);
+        }
+    }
+
+    $previewPath = $video['preview_path'] ?? null;
+    if (is_string($previewPath) && $previewPath !== '') {
+        $resolvedPreview = resolve_safe_public_storage_path($previewPath);
+        if ($resolvedPreview !== null && is_file($resolvedPreview)) {
+            unlink($resolvedPreview);
+        }
+    }
+}

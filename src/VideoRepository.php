@@ -48,6 +48,33 @@ final class VideoRepository
     }
 
     /**
+     * @param array<int, string> $statuses
+     * @return array<int, array<string, mixed>>
+     */
+    public function findByStatuses(array $statuses): array
+    {
+        if ($statuses === []) {
+            return [];
+        }
+
+        $placeholders = implode(', ', array_fill(0, count($statuses), '?'));
+        $statement = $this->pdo->prepare(
+            $this->videoSelectSql() . ' WHERE v.status IN (' . $placeholders . ') ORDER BY v.created_at DESC'
+        );
+        $statement->execute(array_values($statuses));
+
+        return array_map([$this, 'normalizeRow'], $statement->fetchAll());
+    }
+
+    public function delete(string $id): bool
+    {
+        $statement = $this->pdo->prepare('DELETE FROM videos WHERE id = :id');
+        $statement->execute(['id' => $id]);
+
+        return $statement->rowCount() > 0;
+    }
+
+    /**
      * @return array<int, array<string, mixed>>
      */
     public function categoriesWithCounts(): array
