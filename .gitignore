@@ -5,6 +5,7 @@
 !/public/storage/hls/.gitkeep
 !/public/storage/thumbnails/.gitkeep
 /vendor/
+/.phpunit.cache/
 /data/videos.json.lock
 
 .env

@@ -184,6 +184,18 @@ Runner создаёт служебную таблицу `schema_migrations`, п�
 
 Повторный запуск миграций является штатной операцией после `docker compose up --build -d`.
 
+## Индексы и запросы ленты
+
+Главная страница ([`VideoRepository::all`](src/VideoRepository.php)) выбирает видео с join на категории и сортирует по `ORDER BY v.created_at DESC`. Для этого в базовой миграции уже есть индекс `idx_videos_created_at (created_at)`.
+
+Страница категории фильтрует по `c.slug` (фактически по `videos.category_id`) и использует тот же порядок по `created_at`. Составной индекс `idx_videos_category_created (category_id, created_at)` (миграция `006_*.sql`) уменьшает вероятность `filesort` на больших таблицах по сравнению с отдельным индексом только на `category_id`. Это типичный приём для лент в проде; в демо объём данных маленький, но схема остаётся честной.
+
+## Наблюдаемость
+
+- **`X-Request-ID`**: при подключении [`src/helpers.php`](src/helpers.php) вызывается [`init_request_context()`](src/RequestContext.php) — если заголовок передан и не длиннее 128 символов, он попадает в логи как `request_id`, иначе генерируется случайный id.
+- **`log_app()`**: пишет в PHP `error_log` одну JSON-строку на событие (`ts`, `level`, `message`, `request_id`, дополнительные поля). Используется точечно, например при ошибке публикации в RabbitMQ ([`QueuePublisher`](src/QueuePublisher.php)).
+- **`public/health.php`**: лёгкий readiness для оркестраторов — `SELECT 1` к MySQL; ответ JSON с полем `request_id`. RabbitMQ в health не проверяется (можно расширить отдельно, чтобы не помечать приложение «нездоровым» при кратковременной недоступности брокера).
+
 ## Учёт Просмотров
 
 Детальная страница показывает счётчик просмотров из MySQL. Когда пользователь нажимает Play, JavaScript в `public/watch.php`:

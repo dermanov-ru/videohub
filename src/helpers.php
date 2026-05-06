@@ -8,6 +8,7 @@ if (is_file($autoloadPath)) {
 }
 
 require_once __DIR__ . '/paths.php';
+require_once __DIR__ . '/RequestContext.php';
 require_once __DIR__ . '/Domain/VideoStatus.php';
 require_once __DIR__ . '/Domain/UploadError.php';
 require_once __DIR__ . '/Domain/AdminAction.php';
@@ -174,3 +175,5 @@ function delete_video_storage_artifacts(Video $video): void
         }
     }
 }
+
+init_request_context();

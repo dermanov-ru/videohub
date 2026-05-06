@@ -57,7 +57,8 @@ final class Migrator
                     $this->pdo->exec($statementSql);
                 } catch (PDOException $exception) {
                     $driverCode = (int) ($exception->errorInfo[1] ?? 0);
-                    if ($driverCode === 1060) {
+                    // 1060: duplicate column; 1061: duplicate key name; 1091: cannot DROP (e.g. index already gone)
+                    if ($driverCode === 1060 || $driverCode === 1061 || $driverCode === 1091) {
                         continue;
                     }
 

@@ -40,6 +40,12 @@ RabbitMQ Management UI: http://localhost:15672.
 curl -sS http://localhost:8095/healthz
 ```
 
+Проверка PHP-приложения и MySQL (readiness, JSON):
+
+```bash
+curl -sS http://localhost:8080/health.php
+```
+
 MySQL внутри Compose: `mysql:3306`. База по умолчанию: `video_hls_demo`.
 
 Лог web-приложения:
@@ -118,6 +124,26 @@ docker compose exec app php bin/migrate.php
 
 Просмотр засчитывается на детальной странице при первом нажатии Play. Frontend хранит `viewer_key` и отметку просмотренного видео в `localStorage`, а backend дополнительно защищает счётчик уникальным индексом в MySQL.
 
+## Тесты
+
+После `composer install` в корне репозитория (или `docker compose exec app composer install`):
+
+```bash
+composer test
+```
+
+Запускаются только unit-тесты (`tests/Unit/`, в первую очередь доменная модель `Video`).
+
+Интеграционные smoke-тесты к MySQL (пустой `find`, `categoriesWithCounts`) включаются так:
+
+```bash
+docker compose exec -e INTEGRATION_DB=1 app composer test:integration
+```
+
+Если переменная `INTEGRATION_DB` не задана или БД недоступна, соответствующие тесты помечаются как skipped.
+
+Корреляция запросов и JSON-логи ошибок описаны в разделе «Наблюдаемость» в [GUIDE.md](GUIDE.md).
+
 ## Структура
 
 ```text
@@ -138,6 +164,7 @@ docker compose exec app php bin/migrate.php
     category.php
     router.php
     status.php
+    health.php
     view.php
     watch.php
     assets/
@@ -157,6 +184,7 @@ docker compose exec app php bin/migrate.php
     VideoProcessor.php
     QueueConnection.php
     QueuePublisher.php
+    RequestContext.php
     helpers.php
   upload-service/
     main.go
