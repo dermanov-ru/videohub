@@ -240,7 +240,7 @@ Preview создаётся без аудио (`-an`) и с `-movflags +faststart
 
 ## Docker
 
-PHP Docker-образ основан на `php:8.3-cli`, устанавливает Composer dependencies и запускает built-in web server.
+PHP Docker-образ основан на `php:8.5-cli`, устанавливает Composer dependencies и запускает built-in web server.
 
 Python worker-образ основан на `python:3.12-slim`, устанавливает FFmpeg, `pika` и MySQL connector.
 

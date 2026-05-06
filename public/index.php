@@ -22,7 +22,7 @@ $totalVideos = array_sum(array_map(static fn (Category $category): int => $categ
 <main class="container">
     <header class="hero social-hero">
         <div>
-            <p class="eyebrow">PHP 8 + RabbitMQ + Python worker + HLS.js</p>
+            <p class="eyebrow">PHP 8.5 + RabbitMQ + Python worker + HLS.js</p>
             <h1>VideoHub</h1>
             <p class="muted">Загружайте видео, следите за обработкой и смотрите готовые HLS-ролики в формате социальной ленты.</p>
         </div>

@@ -12,7 +12,7 @@ Docker Compose является основным способом запуска
 
 Для ручного запуска без Docker понадобятся:
 
-- PHP 8+
+- PHP 8.5+
 - FFmpeg в `PATH`
 - MySQL
 - RabbitMQ
@@ -72,7 +72,7 @@ php -S localhost:8000 -t public
 
 ## Сервисы
 
-- `app`: PHP 8.3 web-приложение, принимает upload, пишет metadata в MySQL и публикует job в RabbitMQ.
+- `app`: PHP 8.5 web-приложение, принимает upload, пишет metadata в MySQL и публикует job в RabbitMQ.
 - `worker`: Python consumer, читает очередь `video_transcoding`, запускает FFmpeg, генерирует HLS/thumbnail/preview и обновляет статусы в MySQL.
 - `rabbitmq`: брокер очереди и Management UI.
 - `mysql`: хранит метаданные видео и уникальные просмотры.

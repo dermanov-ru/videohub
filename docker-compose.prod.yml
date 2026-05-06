@@ -27,6 +27,20 @@ services:
       - app_vendor:/app/vendor
     restart: unless-stopped
 
+  upload-service:
+    build:
+      context: .
+      dockerfile: upload-service/Dockerfile
+    user: "1000:1000"
+    ports:
+      - "8095:8090"
+    environment:
+      UPLOAD_LISTEN: ":8090"
+      UPLOAD_ORIGINALS_DIR: /app/public/storage/originals
+    volumes:
+      - .:/app
+    restart: unless-stopped
+
   worker:
     build:
       context: .
