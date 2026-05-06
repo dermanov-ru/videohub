@@ -3,88 +3,92 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-import fcntl
+import mysql.connector
 import pika
 
 
 APP_ROOT = Path(os.getenv("APP_ROOT", "/app"))
 PUBLIC_ROOT = APP_ROOT / "public"
-DATA_FILE = APP_ROOT / "data" / "videos.json"
-LOCK_FILE = APP_ROOT / "data" / "videos.json.lock"
 QUEUE_NAME = os.getenv("RABBITMQ_QUEUE", "video_transcoding")
 THUMBNAILS_DIR = PUBLIC_ROOT / "storage" / "thumbnails"
+PREVIEWS_DIR = PUBLIC_ROOT / "storage" / "previews"
 
 
 def now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def log(message: str) -> None:
     print(f"[worker] {message}", flush=True)
 
 
-def load_videos() -> list[dict[str, Any]]:
-    if not DATA_FILE.exists():
-        return []
-
-    raw = DATA_FILE.read_text(encoding="utf-8").strip()
-    if raw == "":
-        return []
-
-    data = json.loads(raw)
-    return data if isinstance(data, list) else []
+def db_config() -> dict[str, Any]:
+    return {
+        "host": os.getenv("MYSQL_HOST", "mysql"),
+        "port": int(os.getenv("MYSQL_PORT", "3306")),
+        "database": os.getenv("MYSQL_DATABASE", "video_hls_demo"),
+        "user": os.getenv("MYSQL_USER", "video_app"),
+        "password": os.getenv("MYSQL_PASSWORD", "video_app_password"),
+    }
 
 
-def save_videos(videos: list[dict[str, Any]]) -> None:
-    DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
-
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=DATA_FILE.parent, delete=False) as temp_file:
-        json.dump(videos, temp_file, ensure_ascii=False, indent=4)
-        temp_file.write("\n")
-        temp_name = temp_file.name
-
-    os.replace(temp_name, DATA_FILE)
+def connect_db():
+    return mysql.connector.connect(**db_config())
 
 
 def update_video(video_id: str, changes: dict[str, Any]) -> dict[str, Any] | None:
-    LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
+    allowed_fields = {
+        "title",
+        "original_filename",
+        "original_path",
+        "hls_playlist_path",
+        "thumbnail_path",
+        "preview_path",
+        "status",
+        "progress_percent",
+        "ffmpeg_log",
+        "queued_at",
+        "processing_started_at",
+        "processed_at",
+    }
+    fields = [field for field in changes if field in allowed_fields]
+    if not fields:
+        return find_video(video_id)
 
-    with LOCK_FILE.open("a+") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        try:
-            videos = load_videos()
-            updated = None
+    assignments = ", ".join(f"{field} = %({field})s" for field in fields)
+    query = f"UPDATE videos SET {assignments}, updated_at = %(updated_at)s WHERE id = %(id)s"
+    params = {field: changes[field] for field in fields}
+    params["updated_at"] = now()
+    params["id"] = video_id
 
-            for index, video in enumerate(videos):
-                if video.get("id") != video_id:
-                    continue
+    connection = connect_db()
+    try:
+        cursor = connection.cursor()
+        cursor.execute(query, params)
+        connection.commit()
+        if cursor.rowcount == 0:
+            return None
+    finally:
+        connection.close()
 
-                video.update(changes)
-                video["updated_at"] = now()
-                videos[index] = video
-                updated = video
-                break
-
-            if updated is not None:
-                save_videos(videos)
-
-            return updated
-        finally:
-            fcntl.flock(lock, fcntl.LOCK_UN)
+    return find_video(video_id)
 
 
 def find_video(video_id: str) -> dict[str, Any] | None:
-    for video in load_videos():
-        if video.get("id") == video_id:
-            return video
-
-    return None
+    connection = connect_db()
+    try:
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute("SELECT * FROM videos WHERE id = %s LIMIT 1", (video_id,))
+        row = cursor.fetchone()
+        return dict(row) if row is not None else None
+    finally:
+        connection.close()
 
 
 def probe_duration(path: Path) -> float | None:
@@ -122,6 +126,12 @@ def current_progress(video_id: str) -> int:
         return 0
 
 
+def update_progress(video_id: str, percent: int) -> None:
+    percent = max(0, min(100, percent))
+    if percent > current_progress(video_id):
+        update_video(video_id, {"progress_percent": percent})
+
+
 def generate_thumbnail(video_id: str, original_path: Path, duration: float | None) -> str | None:
     THUMBNAILS_DIR.mkdir(parents=True, exist_ok=True)
     thumbnail_path = THUMBNAILS_DIR / f"{video_id}.jpg"
@@ -147,6 +157,117 @@ def generate_thumbnail(video_id: str, original_path: Path, duration: float | Non
         return None
 
     return f"storage/thumbnails/{video_id}.jpg"
+
+
+def concat_file_line(path: Path) -> str:
+    return "file '" + str(path).replace("'", "'\\''") + "'"
+
+
+def preview_segments(duration: float) -> list[tuple[float, float]]:
+    if duration <= 30:
+        return [(0.0, max(0.1, duration))]
+
+    segment_length = 3.0
+    segment_count = 10
+    max_start = max(0.0, duration - segment_length)
+    interval = max_start / (segment_count - 1)
+
+    return [
+        (interval * index, segment_length)
+        for index in range(segment_count)
+    ]
+
+
+def generate_preview(video_id: str, original_path: Path, duration: float | None) -> tuple[str | None, str]:
+    output_lines = ["", "# Preview generation"]
+
+    if duration is None or duration <= 0:
+        return None, "\n".join([*output_lines, "Could not determine source duration for preview."]).strip()
+
+    PREVIEWS_DIR.mkdir(parents=True, exist_ok=True)
+    preview_path = PREVIEWS_DIR / f"{video_id}.mp4"
+    segments = preview_segments(duration)
+
+    with tempfile.TemporaryDirectory(prefix=f"preview-{video_id}-") as temp_dir_name:
+        temp_dir = Path(temp_dir_name)
+        chunk_paths: list[Path] = []
+
+        for index, (start, length) in enumerate(segments):
+            chunk_path = temp_dir / f"chunk_{index:03d}.mp4"
+            command = [
+                "ffmpeg",
+                "-y",
+                "-ss",
+                f"{start:.3f}",
+                "-t",
+                f"{length:.3f}",
+                "-i",
+                str(original_path),
+                "-an",
+                "-vf",
+                "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                "-codec:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "28",
+                "-pix_fmt",
+                "yuv420p",
+                str(chunk_path),
+            ]
+            output_lines.append("$ " + " ".join(command))
+            process = subprocess.run(command, capture_output=True, text=True)
+            if process.stdout.strip():
+                output_lines.append(process.stdout.strip())
+            if process.stderr.strip():
+                output_lines.append(process.stderr.strip())
+
+            if process.returncode != 0 or not chunk_path.is_file():
+                output_lines.append(f"Preview chunk {index + 1}/{len(segments)} failed.")
+                return None, "\n".join(output_lines).strip()
+
+            chunk_paths.append(chunk_path)
+            update_progress(video_id, 91 + int(((index + 1) / len(segments)) * 6))
+
+        concat_list = temp_dir / "concat.txt"
+        concat_list.write_text("\n".join(concat_file_line(path) for path in chunk_paths) + "\n", encoding="utf-8")
+        command = [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            str(concat_list),
+            "-an",
+            "-codec:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "28",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            str(preview_path),
+        ]
+        output_lines.append("$ " + " ".join(command))
+        update_progress(video_id, 98)
+        process = subprocess.run(command, capture_output=True, text=True)
+        if process.stdout.strip():
+            output_lines.append(process.stdout.strip())
+        if process.stderr.strip():
+            output_lines.append(process.stderr.strip())
+
+        if process.returncode != 0 or not preview_path.is_file():
+            output_lines.append("Preview concat failed.")
+            return None, "\n".join(output_lines).strip()
+
+    update_progress(video_id, 99)
+    return f"storage/previews/{video_id}.mp4", "\n".join(output_lines).strip()
 
 
 def run_ffmpeg(video_id: str, video: dict[str, Any]) -> tuple[bool, str]:
@@ -218,7 +339,7 @@ def run_ffmpeg(video_id: str, video: dict[str, Any]) -> tuple[bool, str]:
         except ValueError:
             continue
 
-        percent = max(1, min(99, int((out_time_ms / 1_000_000) / duration * 100)))
+        percent = max(1, min(90, int((out_time_ms / 1_000_000) / duration * 90)))
         if percent >= last_progress + 5:
             last_progress = percent
             update_video(video_id, {"progress_percent": percent})
@@ -226,7 +347,22 @@ def run_ffmpeg(video_id: str, video: dict[str, Any]) -> tuple[bool, str]:
     return_code = process.wait()
     log_output = "\n".join(output_lines).strip()
 
-    return return_code == 0 and playlist_path.is_file(), log_output
+    hls_success = return_code == 0 and playlist_path.is_file()
+    if not hls_success:
+        return False, log_output
+
+    update_progress(video_id, 90)
+    preview_path, preview_log = generate_preview(video_id, original_path, duration)
+    if preview_log:
+        log_output = "\n".join([log_output, preview_log]).strip()
+
+    if preview_path is not None:
+        update_video(video_id, {"preview_path": preview_path})
+    else:
+        log(f"preview generation failed for video_id={video_id}")
+        update_progress(video_id, 99)
+
+    return True, log_output
 
 
 def process_video(video_id: str) -> None:
@@ -235,6 +371,7 @@ def process_video(video_id: str) -> None:
     video = update_video(video_id, {
         "status": "processing",
         "progress_percent": 1,
+        "preview_path": None,
         "processing_started_at": now(),
         "ffmpeg_log": "",
     })

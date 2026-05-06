@@ -4,22 +4,11 @@ declare(strict_types=1);
 
 final class VideoRepository
 {
-    private string $filePath;
-    private string $lockPath;
+    private PDO $pdo;
 
-    public function __construct(string $filePath)
+    public function __construct(PDO $pdo)
     {
-        $this->filePath = $filePath;
-        $this->lockPath = $filePath . '.lock';
-
-        $directory = dirname($this->filePath);
-        if (!is_dir($directory)) {
-            mkdir($directory, 0775, true);
-        }
-
-        if (!is_file($this->filePath)) {
-            file_put_contents($this->filePath, "[]\n");
-        }
+        $this->pdo = $pdo;
     }
 
     /**
@@ -27,11 +16,12 @@ final class VideoRepository
      */
     public function all(): array
     {
-        $videos = $this->load();
+        $statement = $this->pdo->query('SELECT * FROM videos ORDER BY created_at DESC');
+        if ($statement === false) {
+            return [];
+        }
 
-        usort($videos, static fn (array $a, array $b): int => strcmp((string) ($b['created_at'] ?? ''), (string) ($a['created_at'] ?? '')));
-
-        return $videos;
+        return array_map([$this, 'normalizeRow'], $statement->fetchAll());
     }
 
     /**
@@ -39,13 +29,11 @@ final class VideoRepository
      */
     public function find(string $id): ?array
     {
-        foreach ($this->load() as $video) {
-            if (($video['id'] ?? null) === $id) {
-                return $video;
-            }
-        }
+        $statement = $this->pdo->prepare('SELECT * FROM videos WHERE id = :id LIMIT 1');
+        $statement->execute(['id' => $id]);
 
-        return null;
+        $video = $statement->fetch();
+        return is_array($video) ? $this->normalizeRow($video) : null;
     }
 
     /**
@@ -54,11 +42,59 @@ final class VideoRepository
      */
     public function create(array $video): array
     {
-        $this->withExclusiveLock(function () use ($video): void {
-            $videos = $this->load();
-            $videos[] = $video;
-            $this->persist($videos);
-        });
+        $statement = $this->pdo->prepare(
+            'INSERT INTO videos (
+                id,
+                title,
+                original_filename,
+                original_path,
+                hls_playlist_path,
+                thumbnail_path,
+                preview_path,
+                status,
+                progress_percent,
+                ffmpeg_log,
+                queued_at,
+                processing_started_at,
+                processed_at,
+                created_at,
+                updated_at
+            ) VALUES (
+                :id,
+                :title,
+                :original_filename,
+                :original_path,
+                :hls_playlist_path,
+                :thumbnail_path,
+                :preview_path,
+                :status,
+                :progress_percent,
+                :ffmpeg_log,
+                :queued_at,
+                :processing_started_at,
+                :processed_at,
+                :created_at,
+                :updated_at
+            )'
+        );
+
+        $statement->execute([
+            'id' => (string) $video['id'],
+            'title' => (string) $video['title'],
+            'original_filename' => (string) $video['original_filename'],
+            'original_path' => (string) $video['original_path'],
+            'hls_playlist_path' => (string) $video['hls_playlist_path'],
+            'thumbnail_path' => $video['thumbnail_path'] ?? null,
+            'preview_path' => $video['preview_path'] ?? null,
+            'status' => (string) ($video['status'] ?? 'queued'),
+            'progress_percent' => (int) ($video['progress_percent'] ?? 0),
+            'ffmpeg_log' => (string) ($video['ffmpeg_log'] ?? ''),
+            'queued_at' => $this->toMysqlDate($video['queued_at'] ?? null),
+            'processing_started_at' => $this->toMysqlDate($video['processing_started_at'] ?? null),
+            'processed_at' => $this->toMysqlDate($video['processed_at'] ?? null),
+            'created_at' => $this->toMysqlDate($video['created_at'] ?? null) ?? gmdate('Y-m-d H:i:s'),
+            'updated_at' => $this->toMysqlDate($video['updated_at'] ?? null) ?? gmdate('Y-m-d H:i:s'),
+        ]);
 
         return $video;
     }
@@ -69,85 +105,96 @@ final class VideoRepository
      */
     public function update(string $id, array $changes): ?array
     {
-        $updated = null;
+        $assignments = [];
+        $parameters = ['id' => $id];
+        $allowedFields = [
+            'title',
+            'original_filename',
+            'original_path',
+            'hls_playlist_path',
+            'thumbnail_path',
+            'preview_path',
+            'status',
+            'progress_percent',
+            'ffmpeg_log',
+            'queued_at',
+            'processing_started_at',
+            'processed_at',
+        ];
 
-        $this->withExclusiveLock(function () use ($id, $changes, &$updated): void {
-            $videos = $this->load();
-
-            foreach ($videos as $index => $video) {
-                if (($video['id'] ?? null) !== $id) {
-                    continue;
-                }
-
-                $updated = array_merge($video, $changes, ['updated_at' => gmdate(DATE_ATOM)]);
-                $videos[$index] = $updated;
-                break;
+        foreach ($allowedFields as $field) {
+            if (!array_key_exists($field, $changes)) {
+                continue;
             }
 
-            if ($updated !== null) {
-                $this->persist($videos);
-            }
-        });
+            $assignments[] = "{$field} = :{$field}";
+            $parameters[$field] = in_array($field, ['queued_at', 'processing_started_at', 'processed_at'], true)
+                ? $this->toMysqlDate($changes[$field])
+                : $changes[$field];
+        }
 
-        if ($updated === null) {
+        if ($assignments === []) {
+            return $this->find($id);
+        }
+
+        $assignments[] = 'updated_at = :updated_at';
+        $parameters['updated_at'] = gmdate('Y-m-d H:i:s');
+
+        $statement = $this->pdo->prepare('UPDATE videos SET ' . implode(', ', $assignments) . ' WHERE id = :id');
+        $statement->execute($parameters);
+
+        if ($statement->rowCount() === 0) {
             return null;
         }
 
-        return $updated;
+        return $this->find($id);
+    }
+
+    public function countViews(string $videoId): int
+    {
+        $statement = $this->pdo->prepare('SELECT COUNT(*) FROM views WHERE video_id = :video_id');
+        $statement->execute(['video_id' => $videoId]);
+
+        return (int) $statement->fetchColumn();
+    }
+
+    public function recordView(string $videoId, string $viewerKey): bool
+    {
+        $statement = $this->pdo->prepare(
+            'INSERT IGNORE INTO views (video_id, viewer_key, created_at)
+            VALUES (:video_id, :viewer_key, :created_at)'
+        );
+        $statement->execute([
+            'video_id' => $videoId,
+            'viewer_key' => $viewerKey,
+            'created_at' => gmdate('Y-m-d H:i:s'),
+        ]);
+
+        return $statement->rowCount() > 0;
     }
 
     /**
-     * @return array<int, array<string, mixed>>
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
      */
-    private function load(): array
+    private function normalizeRow(array $row): array
     {
-        $json = is_file($this->filePath) ? file_get_contents($this->filePath) : '[]';
-        if ($json === false || trim($json) === '') {
-            return [];
-        }
+        $row['progress_percent'] = (int) ($row['progress_percent'] ?? 0);
 
-        $data = json_decode($json, true);
-
-        return is_array($data) ? array_values(array_filter($data, 'is_array')) : [];
+        return $row;
     }
 
-    /**
-     * @param array<int, array<string, mixed>> $videos
-     */
-    private function persist(array $videos): void
+    private function toMysqlDate(mixed $value): ?string
     {
-        $json = json_encode(array_values($videos), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        if ($json === false) {
-            throw new RuntimeException('Could not encode video metadata.');
+        if ($value === null || $value === '') {
+            return null;
         }
 
-        $tempFile = $this->filePath . '.tmp';
-        if (file_put_contents($tempFile, $json . PHP_EOL, LOCK_EX) === false) {
-            throw new RuntimeException('Could not write video metadata.');
+        $timestamp = strtotime((string) $value);
+        if ($timestamp === false) {
+            return null;
         }
 
-        if (!rename($tempFile, $this->filePath)) {
-            @unlink($tempFile);
-            throw new RuntimeException('Could not replace video metadata file.');
-        }
-    }
-
-    private function withExclusiveLock(callable $callback): void
-    {
-        $handle = fopen($this->lockPath, 'c');
-        if ($handle === false) {
-            throw new RuntimeException('Could not open video metadata lock.');
-        }
-
-        try {
-            if (!flock($handle, LOCK_EX)) {
-                throw new RuntimeException('Could not lock video metadata.');
-            }
-
-            $callback();
-        } finally {
-            flock($handle, LOCK_UN);
-            fclose($handle);
-        }
+        return gmdate('Y-m-d H:i:s', $timestamp);
     }
 }

@@ -52,10 +52,15 @@ $videos = app_repository()->all();
                     $isReady = $status === 'ready';
                     $targetUrl = 'watch.php?id=' . urlencode($videoId);
                     $thumbnailPath = (string) ($video['thumbnail_path'] ?? '');
+                    $previewPath = (string) ($video['preview_path'] ?? '');
+                    $hasPreview = $isReady && $previewPath !== '';
                     $thumbnailStyle = $thumbnailPath !== '' ? "background-image: linear-gradient(180deg, transparent 0%, rgb(0 0 0 / 18%) 45%, rgb(0 0 0 / 76%) 100%), url('" . e($thumbnailPath) . "');" : '';
                     ?>
                     <article class="feed-card">
                         <a class="feed-poster<?= $thumbnailPath !== '' ? ' has-thumbnail' : '' ?>" href="<?= e($targetUrl) ?>" aria-label="<?= e($isReady ? 'Смотреть видео' : 'Открыть статус обработки') ?>" style="<?= $thumbnailStyle ?>">
+                            <?php if ($hasPreview): ?>
+                                <video class="feed-preview-video" src="<?= e($previewPath) ?>" muted loop playsinline preload="metadata"></video>
+                            <?php endif; ?>
                             <span class="poster-glow"></span>
                             <span class="poster-label"><?= e($isReady ? 'HLS ready' : status_label($status)) ?></span>
                             <span class="poster-play"><?= e($isReady ? 'Play' : 'Status') ?></span>
@@ -101,5 +106,26 @@ $videos = app_repository()->all();
         <?php endif; ?>
     </section>
 </main>
+<script>
+    document.querySelectorAll('.feed-poster .feed-preview-video').forEach((video) => {
+        const poster = video.closest('.feed-poster');
+        if (poster === null) {
+            return;
+        }
+
+        const playPreview = () => {
+            video.play().catch(() => {});
+        };
+        const stopPreview = () => {
+            video.pause();
+            video.currentTime = 0;
+        };
+
+        poster.addEventListener('mouseenter', playPreview);
+        poster.addEventListener('focus', playPreview);
+        poster.addEventListener('mouseleave', stopPreview);
+        poster.addEventListener('blur', stopPreview);
+    });
+</script>
 </body>
 </html>

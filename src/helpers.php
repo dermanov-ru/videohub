@@ -11,6 +11,7 @@ require_once __DIR__ . '/VideoRepository.php';
 require_once __DIR__ . '/VideoProcessor.php';
 require_once __DIR__ . '/QueueConnection.php';
 require_once __DIR__ . '/QueuePublisher.php';
+require_once __DIR__ . '/Database.php';
 
 function base_path(string $path = ''): string
 {
@@ -46,7 +47,7 @@ function redirect(string $url): void
 
 function app_repository(): VideoRepository
 {
-    return new VideoRepository(data_path('videos.json'));
+    return new VideoRepository(Database::connect());
 }
 
 function ensure_app_directories(): void
@@ -56,6 +57,7 @@ function ensure_app_directories(): void
         public_path('storage/originals'),
         public_path('storage/hls'),
         public_path('storage/thumbnails'),
+        public_path('storage/previews'),
     ];
 
     foreach ($directories as $directory) {
@@ -64,9 +66,9 @@ function ensure_app_directories(): void
         }
     }
 
-    $metadataFile = data_path('videos.json');
-    if (!is_file($metadataFile)) {
-        file_put_contents($metadataFile, "[]\n");
+    $legacyMetadataFile = data_path('videos.json');
+    if (!is_file($legacyMetadataFile)) {
+        file_put_contents($legacyMetadataFile, "[]\n");
     }
 }
 

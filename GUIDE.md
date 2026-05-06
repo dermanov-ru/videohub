@@ -1,11 +1,12 @@
 # PHP Video HLS Demo Guide
 
-Этот гид описывает архитектуру demo-проекта: загрузка MP4, постановка задачи в RabbitMQ, фоновая HLS-конвертация через Python worker + FFmpeg и воспроизведение через HLS.js.
+Этот гид описывает архитектуру demo-проекта: загрузка MP4, постановка задачи в RabbitMQ, фоновая HLS-конвертация через Python worker + FFmpeg, генерация коротких hover-preview и воспроизведение через HLS.js.
 
 ## Быстрый Старт
 
 ```bash
 docker compose up --build -d
+docker compose exec app php bin/migrate.php
 ```
 
 После запуска приложение доступно по адресу:
@@ -26,16 +27,20 @@ docker compose down
 Browser upload
   -> public/upload.php
   -> public/storage/originals/{id}.mp4
-  -> data/videos.json: status=queued
+  -> MySQL videos: status=queued
   -> RabbitMQ queue: video_transcoding
   -> Python worker: status=processing
   -> FFmpeg HLS conversion
   -> public/storage/hls/{id}/index.m3u8
   -> public/storage/hls/{id}/segment_*.ts
-  -> data/videos.json: status=ready or failed
+  -> FFmpeg preview generation
+  -> public/storage/previews/{id}.mp4
+  -> MySQL videos: status=ready or failed
+  -> public/index.php hover preview
   -> public/status.php polling
   -> public/watch.php
   -> HLS.js playback
+  -> public/view.php: unique view on first Play
 ```
 
 Этот flow намеренно разделяет web-запрос и тяжёлую обработку. Пользователь не ждёт FFmpeg в HTTP-запросе: после upload он сразу попадает на страницу статуса, а конвертация выполняется отдельным worker-процессом.
@@ -44,7 +49,7 @@ Browser upload
 
 `public/index.php`
 
-Показывает список видео из JSON-хранилища, статус обработки и ссылку на просмотр для готовых видео.
+Показывает список видео из MySQL, статус обработки и ссылку на просмотр для готовых видео. Для готовых роликов с `preview_path` рендерит muted `<video>` и запускает короткий preview при hover/focus на карточке.
 
 `public/upload.php`
 
@@ -56,11 +61,19 @@ Browser upload
 
 `public/watch.php`
 
-Загружает метаданные видео и подключает HLS.js. Если браузер умеет native HLS, используется встроенное воспроизведение.
+Загружает метаданные видео, показывает количество просмотров и подключает HLS.js. Если браузер умеет native HLS, используется встроенное воспроизведение.
+
+`public/view.php`
+
+Принимает первое Play-событие с frontend, пишет уникальный просмотр в MySQL и возвращает актуальный счётчик.
+
+`src/Database.php`
+
+Создаёт PDO-подключение к MySQL на основе `MYSQL_*` переменных окружения.
 
 `src/VideoRepository.php`
 
-Инкапсулирует работу с `data/videos.json`: чтение, поиск, создание и обновление записей. Запись выполняется через временный файл и `rename`, чтобы снизить риск повреждения JSON.
+Инкапсулирует работу с MySQL: чтение, поиск, создание и обновление видео, а также запись и подсчёт просмотров.
 
 `src/VideoProcessor.php`
 
@@ -76,7 +89,7 @@ Browser upload
 
 `worker/worker.py`
 
-Долгоживущий Python consumer. Читает RabbitMQ jobs, обновляет `data/videos.json`, запускает FFmpeg через `subprocess`, сохраняет лог и ack-ает сообщение после обработки.
+Долгоживущий Python consumer. Читает RabbitMQ jobs, обновляет MySQL, запускает FFmpeg через `subprocess`, сохраняет HLS/thumbnail/preview, пишет лог и ack-ает сообщение после обработки.
 
 ## Границы Ответственности
 
@@ -84,7 +97,7 @@ PHP web app отвечает за:
 
 - приём и валидацию MP4 upload;
 - сохранение оригинального файла;
-- запись metadata в `data/videos.json`;
+- запись metadata в MySQL;
 - публикацию job в RabbitMQ;
 - отображение списка видео, страницы статуса и player-а.
 
@@ -100,12 +113,14 @@ Python worker отвечает за:
 - перевод статуса `queued -> processing`;
 - запуск FFmpeg;
 - запись HLS-файлов;
+- генерацию thumbnail и silent preview для главной ленты;
+- обновление общего прогресса с учётом HLS и preview-стадии;
 - перевод статуса `processing -> ready/failed`;
 - сохранение FFmpeg log.
 
 ## Данные И Файлы
 
-`data/videos.json` хранит метаданные:
+MySQL table `videos` хранит метаданные:
 
 ```json
 {
@@ -114,7 +129,10 @@ Python worker отвечает за:
   "original_filename": "input.mp4",
   "original_path": "storage/originals/safe-random-id.mp4",
   "hls_playlist_path": "storage/hls/safe-random-id/index.m3u8",
+  "thumbnail_path": "storage/thumbnails/safe-random-id.jpg",
+  "preview_path": "storage/previews/safe-random-id.mp4",
   "status": "ready",
+  "progress_percent": 100,
   "ffmpeg_log": "...",
   "queued_at": "2026-05-06T09:00:00+00:00",
   "processing_started_at": "2026-05-06T09:00:02+00:00",
@@ -128,6 +146,41 @@ Python worker отвечает за:
 
 HLS-артефакты сохраняются в `public/storage/hls/{id}/`.
 
+Thumbnail сохраняется в `public/storage/thumbnails/{id}.jpg`.
+
+Hover-preview сохраняется в `public/storage/previews/{id}.mp4`. Это отдельный MP4-файл без аудио для главной страницы: если исходник длиннее 30 секунд, worker берёт до 10 равномерно распределённых фрагментов по 3 секунды; если исходник короче, preview создаётся из всего доступного видео.
+
+MySQL table `views` хранит уникальные просмотры по `(video_id, viewer_key)`. Frontend хранит `viewer_key` и отметку просмотра в `localStorage`, но окончательная защита от повторного инкремента находится на backend через уникальный индекс.
+
+## Миграции
+
+Миграции лежат в `database/migrations/` и запускаются через PHP runner:
+
+```bash
+docker compose exec app php bin/migrate.php
+```
+
+Runner создаёт служебную таблицу `schema_migrations`, пропускает уже применённые файлы и безопасно импортирует старые записи из `data/videos.json` в MySQL через `INSERT IGNORE`. Это нужно для плавного перехода от JSON-хранилища к таблице `videos` без потери уже загруженных роликов.
+
+Первая миграция создаёт:
+
+- `videos`: основную таблицу метаданных роликов.
+- `views`: таблицу уникальных просмотров.
+- `schema_migrations`: список применённых миграций.
+
+Повторный запуск миграций является штатной операцией после `docker compose up --build -d`.
+
+## Учёт Просмотров
+
+Детальная страница показывает счётчик просмотров из MySQL. Когда пользователь нажимает Play, JavaScript в `public/watch.php`:
+
+1. Проверяет `localStorage`, не был ли этот ролик уже просмотрен в текущем браузере.
+2. Берёт существующий `viewer_key` или создаёт новый.
+3. Отправляет `POST` на `public/view.php`.
+4. Сохраняет отметку `videoDemo:viewed:{videoId}` и обновляет счётчик из ответа API.
+
+`public/view.php` делает `INSERT IGNORE` в `views`. Даже если пользователь вручную повторит запрос, уникальный индекс `(video_id, viewer_key)` не даст накрутить счётчик одним и тем же viewer key.
+
 ## Очередь И Worker
 
 RabbitMQ выбран вместо Kafka, потому что задача является background job processing: нужен consumer, ack и возможность retries. Kafka полезнее для event streaming и replayable logs, но для одиночной transcoding queue она избыточна.
@@ -137,8 +190,8 @@ Worker сделан на Python, потому что это отдельный �
 Статусы:
 
 - `queued`: файл сохранён, job опубликован в RabbitMQ.
-- `processing`: worker забрал job и запустил обработку.
-- `ready`: HLS playlist и segments готовы.
+- `processing`: worker забрал job и выполняет HLS-конвертацию, thumbnail и hover-preview.
+- `ready`: HLS playlist, segments и вспомогательные файлы готовы.
 - `failed`: публикация job или FFmpeg завершились ошибкой.
 
 Очередь называется `video_transcoding`. PHP publisher отправляет сообщение вида:
@@ -167,13 +220,19 @@ ffmpeg -y -i input.mp4 \
 
 Все stdout/stderr FFmpeg сохраняются в `ffmpeg_log`, чтобы ошибки были доступны в UI.
 
+После основной HLS-конвертации worker запускает отдельную preview-стадию. Общий `progress_percent` распределён так, чтобы пользователь видел продолжение работы после HLS: основная конвертация продвигает прогресс примерно до 90%, генерация preview доводит его до 99%, а 100% выставляется только в конце job. Если preview не удалось создать, видео всё равно может перейти в `ready`, потому что основной HLS-плеер уже готов; причина останется в `ffmpeg_log`.
+
+Preview создаётся без аудио (`-an`) и с `-movflags +faststart`, чтобы браузер мог быстро начать muted playback в ленте.
+
 ## Docker
 
 PHP Docker-образ основан на `php:8.3-cli`, устанавливает Composer dependencies и запускает built-in web server.
 
-Python worker-образ основан на `python:3.12-slim`, устанавливает FFmpeg и `pika`.
+Python worker-образ основан на `python:3.12-slim`, устанавливает FFmpeg, `pika` и MySQL connector.
 
 RabbitMQ запускается отдельным сервисом на `rabbitmq:3-management`.
+
+MySQL запускается отдельным сервисом на `mysql:8.4`.
 
 `docker/php.ini` задаёт лимиты, подходящие для demo upload:
 
@@ -184,13 +243,14 @@ max_execution_time = 0
 memory_limit = 512M
 ```
 
-Compose публикует приложение на `localhost:8080`, внутри контейнера PHP built-in server слушает `0.0.0.0:8000`. RabbitMQ Management UI доступен на `localhost:15672`.
+Compose публикует приложение на `localhost:8080`, внутри контейнера PHP built-in server слушает `0.0.0.0:8000`. RabbitMQ Management UI доступен на `localhost:15672`, MySQL доступен внутри Compose как `mysql:3306`.
 
 Сервисы:
 
 - `app`: PHP web app, порт `8080:8000`.
 - `worker`: Python FFmpeg worker, без публичных портов.
 - `rabbitmq`: RabbitMQ AMQP `5672` и Management UI `15672`.
+- `mysql`: база `video_hls_demo`, внутренний порт `3306`.
 
 `app` и `worker` запускаются от пользователя `1000:1000`, чтобы файлы в bind mount не становились root-owned в WSL.
 
@@ -202,7 +262,9 @@ Compose публикует приложение на `localhost:8080`, внут�
 docker compose exec app php -l public/index.php
 docker compose exec app php -l public/upload.php
 docker compose exec app php -l public/status.php
+docker compose exec app php -l public/view.php
 docker compose exec app php -l public/watch.php
+docker compose exec app php -l src/Database.php
 docker compose exec app php -l src/helpers.php
 docker compose exec app php -l src/VideoRepository.php
 docker compose exec app php -l src/VideoProcessor.php

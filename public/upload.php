@@ -55,6 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'original_path' => $originalRelativePath,
                 'hls_playlist_path' => $hlsRelativePlaylist,
                 'thumbnail_path' => null,
+                'preview_path' => null,
                 'status' => 'queued',
                 'progress_percent' => 0,
                 'ffmpeg_log' => '',

@@ -6,7 +6,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg git unzip \
     && rm -rf /var/lib/apt/lists/*
 
-RUN docker-php-ext-install sockets
+RUN docker-php-ext-install pdo_mysql sockets
 
 WORKDIR /app
 
