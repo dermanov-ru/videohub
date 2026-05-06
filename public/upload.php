@@ -11,8 +11,8 @@ ensure_app_directories();
 $repository = app_repository();
 $categories = $repository->categoriesWithCounts();
 $errors = [];
-$maxUploadBytes = 100 * 1024 * 1024;
-$maxUploadMegabytes = (int) ($maxUploadBytes / 1024 / 1024);
+$maxUploadBytes = 1024 * 1024 * 1024;
+$maxUploadSizeLabel = '1 ГБ';
 $isAjaxUpload = strcasecmp((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? ''), 'XMLHttpRequest') === 0;
 
 /**
@@ -39,7 +39,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (!is_uploaded_file((string) $file['tmp_name'])) {
         $errors[] = 'Файл не прошёл проверку загрузки.';
     } elseif ((int) $file['size'] > $maxUploadBytes) {
-        $errors[] = 'Файл превышает лимит ' . $maxUploadMegabytes . ' MB.';
+        $errors[] = 'Файл превышает лимит ' . $maxUploadSizeLabel . '.';
     } else {
         $originalName = (string) $file['name'];
         $extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
@@ -177,7 +177,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <div class="upload-card-header">
                 <p class="eyebrow">Новый ролик</p>
                 <h2>Добавить в ленту</h2>
-                <p class="muted">Поддерживаются MP4-файлы до <?= e((string) $maxUploadMegabytes) ?> MB.</p>
+                <p class="muted">Поддерживаются MP4-файлы до <?= e($maxUploadSizeLabel) ?>.</p>
             </div>
 
             <?php if ($errors !== []): ?>
@@ -232,7 +232,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 </main>
 <script>
     const maxUploadBytes = <?= (int) $maxUploadBytes ?>;
-    const maxUploadSizeLabel = '<?= e((string) $maxUploadMegabytes) ?> MB';
+    const maxUploadSizeLabel = '<?= e($maxUploadSizeLabel) ?>';
     const form = document.getElementById('upload-form');
     const fileInput = form.querySelector('input[type="file"]');
     const fileDropName = document.getElementById('file-drop-name');
