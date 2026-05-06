@@ -26,6 +26,7 @@ final readonly class Video
         public ?DateTimeImmutable $processedAt,
         public DateTimeImmutable $createdAt,
         public DateTimeImmutable $updatedAt,
+        public int $viewsCount = 0,
     ) {
     }
 
@@ -70,6 +71,7 @@ final readonly class Video
             processedAt: self::parseOptionalDateTime($row['processed_at'] ?? null),
             createdAt: self::parseDateTime($row['created_at'] ?? null),
             updatedAt: self::parseDateTime($row['updated_at'] ?? null),
+            viewsCount: (int) ($row['views_count'] ?? 0),
         );
     }
 

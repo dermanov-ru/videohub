@@ -112,6 +112,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     processedAt: null,
                     createdAt: $now,
                     updatedAt: $now,
+                    viewsCount: 0,
                 );
 
                 $repository->create($video);

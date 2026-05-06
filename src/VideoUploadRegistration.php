@@ -108,6 +108,7 @@ final class VideoUploadRegistration
             processedAt: null,
             createdAt: $now,
             updatedAt: $now,
+            viewsCount: 0,
         );
 
         try {

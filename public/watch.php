@@ -16,7 +16,7 @@ $shouldPoll = $video !== null && match ($video->status) {
     default => false,
 };
 $progressPercent = $isReady ? 100 : ($video !== null ? $video->clampedProgress() : 0);
-$viewsCount = $video !== null ? $repository->countViews($video->id) : 0;
+$viewsCount = $video !== null ? $video->viewsCount : 0;
 $originalUrl = $video !== null ? $video->originalPath : '';
 $downloadName = $video !== null ? $video->originalFilename : 'video.mp4';
 ?>

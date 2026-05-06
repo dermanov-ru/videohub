@@ -105,8 +105,9 @@ $totalVideos = array_sum(array_map(static fn (Category $item): int => $item->vid
                                     <?php endif; ?>
                                     <h3><?= e($video->title) ?></h3>
                                     <div class="feed-meta-row">
+                                        <span class="feed-meta-views" aria-label="Просмотры"><span class="feed-meta-views-icon" aria-hidden="true">👁</span><?= e((string) $video->viewsCount) ?></span>
                                         <span class="feed-meta-date"><?= e($createdLabel) ?></span>
-                                        <span class="feed-meta-duration">длительность: <?= e($video->durationCompactLabel()) ?></span>
+                                        <span class="feed-meta-duration" aria-label="Длительность <?= e($video->durationCompactLabel()) ?>"><span class="feed-meta-duration-icon" aria-hidden="true">🕐</span><?= e($video->durationCompactLabel()) ?></span>
                                     </div>
                                 </div>
                             </div>

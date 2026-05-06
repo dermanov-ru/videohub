@@ -298,7 +298,7 @@ select {
     background:
         linear-gradient(135deg, rgb(15 23 42 / 92%), rgb(17 24 39 / 72%)),
         radial-gradient(circle at right, rgb(56 189 248 / 26%), transparent 42%);
-    align-items: center;
+    align-items: flex-end;
     padding: 28px;
 }
 
@@ -308,7 +308,6 @@ select {
 
 .social-hero .button {
     flex: 0 0 auto;
-    align-self: center;
     padding: 14px 24px;
     line-height: 1;
     white-space: nowrap;
@@ -325,6 +324,13 @@ select {
     border: 1px solid rgb(56 189 248 / 28%);
     background: rgb(56 189 248 / 8%);
     max-width: 44rem;
+}
+
+.hero-tech-block-full {
+    width: 100%;
+    max-width: none;
+    box-sizing: border-box;
+    margin-bottom: 24px;
 }
 
 .hero-tech-block .eyebrow {
@@ -403,6 +409,9 @@ select {
 }
 
 .feed-card {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
     overflow: hidden;
     border: 1px solid rgb(255 255 255 / 10%);
     border-radius: 28px;
@@ -413,6 +422,7 @@ select {
 .feed-poster {
     position: relative;
     display: grid;
+    flex-shrink: 0;
     min-height: 320px;
     overflow: hidden;
     align-items: end;
@@ -529,9 +539,19 @@ select {
 }
 
 .feed-content {
-    display: grid;
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
     gap: 10px;
+    min-height: 0;
     padding: 16px 18px 18px;
+}
+
+.feed-copy {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
 }
 
 .feed-copy h3 {
@@ -552,15 +572,40 @@ select {
     align-items: baseline;
     justify-content: space-between;
     gap: 6px 14px;
+    margin: 0;
+    margin-top: auto;
     color: var(--muted);
     font-size: 13px;
-    margin: 0;
+}
+
+.feed-meta-views {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+.feed-meta-views-icon {
+    font-size: 1em;
+    line-height: 1;
+}
+
+.feed-meta-duration {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    white-space: nowrap;
+}
+
+.feed-meta-duration-icon {
+    font-size: 1em;
+    line-height: 1;
 }
 
 .feed-meta-row .feed-meta-duration {
     margin-left: auto;
     text-align: right;
-    white-space: nowrap;
 }
 
 .category-pill {
@@ -876,7 +921,8 @@ select {
 }
 
 .related-feed .feed-content {
-    grid-template-columns: 1fr;
+    display: flex;
+    flex-direction: column;
 }
 
 .related-feed .feed-actions {

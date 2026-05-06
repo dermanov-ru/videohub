@@ -264,7 +264,8 @@ final class VideoRepository
         return 'SELECT
             v.*,
             c.name AS category_name,
-            c.slug AS category_slug
+            c.slug AS category_slug,
+            (SELECT COUNT(*) FROM views vw WHERE vw.video_id = v.id) AS views_count
         FROM videos v
         LEFT JOIN categories c ON c.id = v.category_id';
     }

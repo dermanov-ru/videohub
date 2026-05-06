@@ -124,6 +124,7 @@ final class VideoTest extends TestCase
             processedAt: $processedAt,
             createdAt: $now,
             updatedAt: $now,
+            viewsCount: 0,
         );
     }
 }

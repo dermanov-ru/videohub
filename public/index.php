@@ -20,15 +20,16 @@ $totalVideos = array_sum(array_map(static fn (Category $category): int => $categ
 </head>
 <body>
 <main class="container">
+    <div class="hero-tech-block hero-tech-block-full">
+        <p class="eyebrow">PHP 8.5 + RabbitMQ + Python worker + Go uploader + HLS.js</p>
+        <p class="hero-arch-overview muted">
+            PHP-приложение отдаёт UI и REST-подобные точки, хранит метаданные в MySQL и кладёт задачи конвертации в очередь RabbitMQ; Python worker асинхронно забирает job, прогоняет FFmpeg (HLS, превью, постер) и обновляет статус ролика в базе.
+            В браузере готовый поток воспроизводится через HLS.js (или нативный HLS), отдельно считаются уникальные просмотры.
+        </p>
+    </div>
+
     <header class="hero social-hero">
         <div>
-            <div class="hero-tech-block">
-                <p class="eyebrow">PHP 8.5 + RabbitMQ + Python worker + Go uploader + HLS.js</p>
-                <p class="hero-arch-overview muted">
-                    PHP-приложение отдаёт UI и REST-подобные точки, хранит метаданные в MySQL и кладёт задачи конвертации в очередь RabbitMQ; Python worker асинхронно забирает job, прогоняет FFmpeg (HLS, превью, постер) и обновляет статус ролика в базе.
-                    В браузере готовый поток воспроизводится через HLS.js (или нативный HLS), отдельно считаются уникальные просмотры.
-                </p>
-            </div>
             <h1>VideoHub</h1>
             <p class="muted">Загружайте видео, следите за обработкой и смотрите готовые HLS-ролики в формате социальной ленты.</p>
         </div>
@@ -97,8 +98,9 @@ $totalVideos = array_sum(array_map(static fn (Category $category): int => $categ
                                     <?php endif; ?>
                                     <h3><?= e($video->title) ?></h3>
                                     <div class="feed-meta-row">
+                                        <span class="feed-meta-views" aria-label="Просмотры"><span class="feed-meta-views-icon" aria-hidden="true">👁</span><?= e((string) $video->viewsCount) ?></span>
                                         <span class="feed-meta-date"><?= e($createdLabel) ?></span>
-                                        <span class="feed-meta-duration">длительность: <?= e($video->durationCompactLabel()) ?></span>
+                                        <span class="feed-meta-duration" aria-label="Длительность <?= e($video->durationCompactLabel()) ?>"><span class="feed-meta-duration-icon" aria-hidden="true">🕐</span><?= e($video->durationCompactLabel()) ?></span>
                                     </div>
                                 </div>
                             </div>
