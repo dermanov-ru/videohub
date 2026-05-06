@@ -176,4 +176,164 @@ function delete_video_storage_artifacts(Video $video): void
     }
 }
 
+function format_storage_bytes_label(int $bytes): string
+{
+    $units = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ'];
+    $size = (float) $bytes;
+    $u = 0;
+    while ($size >= 1024.0 && $u < count($units) - 1) {
+        $size /= 1024.0;
+        $u++;
+    }
+
+    if ($u === 0) {
+        return sprintf('%d %s', $bytes, $units[0]);
+    }
+
+    return sprintf($size >= 10 ? '%.0f %s' : '%.1f %s', $size, $units[$u]);
+}
+
+function admin_directory_size_bytes(string $absoluteDir): int
+{
+    if (!is_dir($absoluteDir)) {
+        return 0;
+    }
+
+    $total = 0;
+    try {
+        $iterator = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($absoluteDir, FilesystemIterator::SKIP_DOTS)
+        );
+        foreach ($iterator as $fileInfo) {
+            if ($fileInfo->isFile()) {
+                $total += $fileInfo->getSize();
+            }
+        }
+    } catch (Throwable) {
+        return $total;
+    }
+
+    return $total;
+}
+
+function admin_bytes_in_public_storage_path(string $relativePath): int
+{
+    $resolved = resolve_safe_public_storage_path($relativePath);
+    if ($resolved === null) {
+        return 0;
+    }
+    if (is_file($resolved)) {
+        return (int) filesize($resolved);
+    }
+    if (is_dir($resolved)) {
+        return admin_directory_size_bytes($resolved);
+    }
+
+    return 0;
+}
+
+/**
+ * @return array{completed: int, partial: int}
+ */
+function admin_originals_disk_breakdown(): array
+{
+    $completed = 0;
+    $partial = 0;
+    $dir = public_path('storage/originals');
+    if (!is_dir($dir)) {
+        return ['completed' => $completed, 'partial' => $partial];
+    }
+
+    foreach (scandir($dir) ?: [] as $name) {
+        if ($name === '.' || $name === '..') {
+            continue;
+        }
+        $path = $dir . DIRECTORY_SEPARATOR . $name;
+        if (!is_file($path)) {
+            continue;
+        }
+        $sz = (int) filesize($path);
+        if (str_ends_with(strtolower($name), '.part')) {
+            $partial += $sz;
+        } else {
+            $completed += $sz;
+        }
+    }
+
+    return ['completed' => $completed, 'partial' => $partial];
+}
+
+/**
+ * @return array{
+ *     total: int,
+ *     originals_completed: int,
+ *     originals_partial: int,
+ *     hls: int,
+ *     thumbnails: int,
+ *     previews: int,
+ *     derived: int
+ * }
+ */
+function admin_storage_totals(): array
+{
+    $orig = admin_originals_disk_breakdown();
+    $hls = admin_bytes_in_public_storage_path('storage/hls');
+    $thumbnails = admin_bytes_in_public_storage_path('storage/thumbnails');
+    $previews = admin_bytes_in_public_storage_path('storage/previews');
+    $derived = $hls + $thumbnails + $previews;
+    $total = $orig['completed'] + $orig['partial'] + $derived;
+
+    return [
+        'total' => $total,
+        'originals_completed' => $orig['completed'],
+        'originals_partial' => $orig['partial'],
+        'hls' => $hls,
+        'thumbnails' => $thumbnails,
+        'previews' => $previews,
+        'derived' => $derived,
+    ];
+}
+
+function admin_video_original_file_bytes(Video $video): int
+{
+    return admin_bytes_in_public_storage_path($video->originalPath);
+}
+
+function admin_video_hls_tree_bytes(Video $video): int
+{
+    if ($video->hlsPlaylistPath === '') {
+        return 0;
+    }
+    $dir = dirname(str_replace('\\', '/', $video->hlsPlaylistPath));
+
+    return admin_bytes_in_public_storage_path($dir);
+}
+
+function admin_video_thumb_preview_bytes(Video $video): int
+{
+    $thumb = $video->thumbnailPath !== null && $video->thumbnailPath !== ''
+        ? admin_bytes_in_public_storage_path($video->thumbnailPath)
+        : 0;
+    $preview = $video->previewPath !== null && $video->previewPath !== ''
+        ? admin_bytes_in_public_storage_path($video->previewPath)
+        : 0;
+
+    return $thumb + $preview;
+}
+
+function admin_video_original_label(Video $video): string
+{
+    $disk = admin_video_original_file_bytes($video);
+    if ($disk > 0) {
+        return format_storage_bytes_label($disk);
+    }
+
+    $db = $video->originalSizeBytes;
+    if ($db !== null && $db > 0) {
+        return format_storage_bytes_label($db) . ' (файл отсутствует)';
+    }
+
+    return '—';
+}
+
 init_request_context();

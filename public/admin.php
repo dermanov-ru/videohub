@@ -48,6 +48,16 @@ $deletedOneFlash = isset($_GET['deleted_one']) && $_GET['deleted_one'] === '1';
 
 $stuckVideos = $repository->findByStatuses([VideoStatus::Queued, VideoStatus::Processing]);
 $allVideos = $repository->all();
+$storageTotals = admin_storage_totals();
+
+$sumOriginalsListed = 0;
+$sumHlsListed = 0;
+$sumThumbPreviewListed = 0;
+foreach ($allVideos as $v) {
+    $sumOriginalsListed += admin_video_original_file_bytes($v);
+    $sumHlsListed += admin_video_hls_tree_bytes($v);
+    $sumThumbPreviewListed += admin_video_thumb_preview_bytes($v);
+}
 ?>
 <!doctype html>
 <html lang="ru">
@@ -70,6 +80,25 @@ $allVideos = $repository->all();
             <p class="eyebrow">Админка</p>
             <h1>Админка</h1>
             <p class="muted">Сброс зависших в очереди/обработке и полный список роликов с удалением по одному. Удаление снимает запись из базы и файлы оригинала, HLS, превью и thumbnail.</p>
+            <div class="admin-storage-summary">
+                <p class="admin-storage-summary-total">
+                    Всего файлов в <code class="admin-code">public/storage</code>:
+                    <strong><?= e(format_storage_bytes_label($storageTotals['total'])) ?></strong>
+                </p>
+                <ul class="admin-storage-breakdown muted">
+                    <li>Оригиналы (готовые файлы): <strong><?= e(format_storage_bytes_label($storageTotals['originals_completed'])) ?></strong></li>
+                    <li>Незавершённые загрузки Go (<code class="admin-code">*.part</code>, чанки собираются в один временный файл): <strong><?= e(format_storage_bytes_label($storageTotals['originals_partial'])) ?></strong></li>
+                    <li>HLS (плейлисты и сегменты <code class="admin-code">.ts</code>): <strong><?= e(format_storage_bytes_label($storageTotals['hls'])) ?></strong></li>
+                    <li>Постеры: <strong><?= e(format_storage_bytes_label($storageTotals['thumbnails'])) ?></strong></li>
+                    <li>Превью для ленты: <strong><?= e(format_storage_bytes_label($storageTotals['previews'])) ?></strong></li>
+                </ul>
+                <p class="muted admin-storage-footnote">
+                    По таблице ниже (сумма по роликам в БД): оригиналы <?= e(format_storage_bytes_label($sumOriginalsListed)) ?>,
+                    HLS <?= e(format_storage_bytes_label($sumHlsListed)) ?>,
+                    постер + превью <?= e(format_storage_bytes_label($sumThumbPreviewListed)) ?>.
+                    Расхождение с шапкой возможно из‑за «осиротевших» файлов без записи в MySQL.
+                </p>
+            </div>
         </div>
     </header>
 
@@ -110,6 +139,9 @@ $allVideos = $repository->all();
                             <th style="text-align: left; padding: 0.5rem; border-bottom: 1px solid var(--border, #333);">Название</th>
                             <th style="text-align: left; padding: 0.5rem; border-bottom: 1px solid var(--border, #333);">Статус</th>
                             <th style="text-align: right; padding: 0.5rem; border-bottom: 1px solid var(--border, #333);">%</th>
+                            <th style="text-align: right; padding: 0.5rem; border-bottom: 1px solid var(--border, #333);">Оригинал</th>
+                            <th style="text-align: right; padding: 0.5rem; border-bottom: 1px solid var(--border, #333);">HLS</th>
+                            <th style="text-align: right; padding: 0.5rem; border-bottom: 1px solid var(--border, #333);">Постер / превью</th>
                             <th style="text-align: left; padding: 0.5rem; border-bottom: 1px solid var(--border, #333);">Создано</th>
                         </tr>
                     </thead>
@@ -121,6 +153,9 @@ $allVideos = $repository->all();
                                 <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%);"><?= e($video->title) ?></td>
                                 <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%);"><?= e($video->status->label()) ?></td>
                                 <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%); text-align: right;"><?= e((string) $video->progressPercent) ?></td>
+                                <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%); text-align: right; white-space: nowrap;"><?= e(admin_video_original_label($video)) ?></td>
+                                <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%); text-align: right; white-space: nowrap;"><?php $hb = admin_video_hls_tree_bytes($video); echo e($hb > 0 ? format_storage_bytes_label($hb) : '—'); ?></td>
+                                <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%); text-align: right; white-space: nowrap;"><?php $tb = admin_video_thumb_preview_bytes($video); echo e($tb > 0 ? format_storage_bytes_label($tb) : '—'); ?></td>
                                 <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%);"><?= e($createdLabel) ?></td>
                             </tr>
                         <?php endforeach; ?>
@@ -145,6 +180,9 @@ $allVideos = $repository->all();
                             <th style="text-align: left; padding: 0.5rem; border-bottom: 1px solid var(--border, #333);">Название</th>
                             <th style="text-align: left; padding: 0.5rem; border-bottom: 1px solid var(--border, #333);">Статус</th>
                             <th style="text-align: right; padding: 0.5rem; border-bottom: 1px solid var(--border, #333);">%</th>
+                            <th style="text-align: right; padding: 0.5rem; border-bottom: 1px solid var(--border, #333);">Оригинал</th>
+                            <th style="text-align: right; padding: 0.5rem; border-bottom: 1px solid var(--border, #333);">HLS</th>
+                            <th style="text-align: right; padding: 0.5rem; border-bottom: 1px solid var(--border, #333);">Постер / превью</th>
                             <th style="text-align: left; padding: 0.5rem; border-bottom: 1px solid var(--border, #333);">Создано</th>
                             <th style="text-align: right; padding: 0.5rem; border-bottom: 1px solid var(--border, #333);"></th>
                         </tr>
@@ -161,6 +199,9 @@ $allVideos = $repository->all();
                                 <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%);"><?= e($video->title) ?></td>
                                 <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%);"><?= e($video->status->label()) ?></td>
                                 <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%); text-align: right;"><?= e((string) $video->progressPercent) ?></td>
+                                <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%); text-align: right; white-space: nowrap;"><?= e(admin_video_original_label($video)) ?></td>
+                                <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%); text-align: right; white-space: nowrap;"><?php $hb = admin_video_hls_tree_bytes($video); echo e($hb > 0 ? format_storage_bytes_label($hb) : '—'); ?></td>
+                                <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%); text-align: right; white-space: nowrap;"><?php $tb = admin_video_thumb_preview_bytes($video); echo e($tb > 0 ? format_storage_bytes_label($tb) : '—'); ?></td>
                                 <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%);"><?= e($createdLabel) ?></td>
                                 <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%); text-align: right;">
                                     <form method="post" action="admin.php" style="display: inline;" onsubmit="return confirm(<?= $confirmJson ?>);">
