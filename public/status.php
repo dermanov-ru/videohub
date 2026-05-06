@@ -19,22 +19,21 @@ if ($video === null) {
     exit;
 }
 
-$status = (string) ($video['status'] ?? 'unknown');
-$progressPercent = match ($status) {
-    'ready' => 100,
-    'failed' => (int) ($video['progress_percent'] ?? 0),
-    default => max(0, min(100, (int) ($video['progress_percent'] ?? 0))),
+$progressPercent = match (true) {
+    $video->status === VideoStatus::Ready => 100,
+    $video->status === VideoStatus::Failed => $video->clampedProgress(),
+    default => $video->clampedProgress(),
 };
 
 echo json_encode([
-    'id' => $video['id'] ?? null,
-    'status' => $status,
-    'label' => status_label($status),
+    'id' => $video->id,
+    'status' => $video->status->value,
+    'label' => $video->status->label(),
     'progress_percent' => $progressPercent,
-    'watch_url' => 'watch.php?id=' . urlencode((string) ($video['id'] ?? '')),
-    'updated_at' => $video['updated_at'] ?? null,
-    'queued_at' => $video['queued_at'] ?? null,
-    'processing_started_at' => $video['processing_started_at'] ?? null,
-    'processed_at' => $video['processed_at'] ?? null,
-    'ffmpeg_log' => $status === 'failed' ? ($video['ffmpeg_log'] ?? '') : '',
+    'watch_url' => $video->watchUrl(),
+    'updated_at' => $video->updatedAt->format(DATE_ATOM),
+    'queued_at' => $video->queuedAt?->format(DATE_ATOM),
+    'processing_started_at' => $video->processingStartedAt?->format(DATE_ATOM),
+    'processed_at' => $video->processedAt?->format(DATE_ATOM),
+    'ffmpeg_log' => $video->status === VideoStatus::Failed ? $video->ffmpegLog : '',
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);

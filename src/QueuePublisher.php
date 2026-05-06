@@ -6,11 +6,16 @@ use PhpAmqpLib\Message\AMQPMessage;
 
 final class QueuePublisher
 {
+    public function __construct(
+        private readonly QueueConnection $queue,
+    ) {
+    }
+
     public function publishVideo(string $videoId): void
     {
-        $connection = QueueConnection::create(5, 1);
+        $connection = $this->queue->connect(5, 1);
         $channel = $connection->channel();
-        $queueName = QueueConnection::queueName();
+        $queueName = $this->queue->queueName();
 
         $channel->queue_declare($queueName, false, true, false, false);
 

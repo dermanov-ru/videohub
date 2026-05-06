@@ -9,20 +9,23 @@ ensure_app_directories();
 $repository = app_repository();
 $id = (string) ($_GET['id'] ?? '');
 $video = $id !== '' ? $repository->find($id) : null;
-$playlistUrl = $video !== null ? (string) ($video['hls_playlist_path'] ?? '') : '';
-$isReady = $video !== null && ($video['status'] ?? '') === 'ready' && $playlistUrl !== '';
-$shouldPoll = $video !== null && in_array(($video['status'] ?? ''), ['queued', 'processing'], true);
-$progressPercent = $isReady ? 100 : max(0, min(100, (int) ($video['progress_percent'] ?? 0)));
-$viewsCount = $video !== null ? $repository->countViews((string) ($video['id'] ?? '')) : 0;
-$originalUrl = $video !== null ? (string) ($video['original_path'] ?? '') : '';
-$downloadName = $video !== null ? (string) ($video['original_filename'] ?? 'video.mp4') : 'video.mp4';
+$playlistUrl = $video !== null ? $video->hlsPlaylistPath : '';
+$isReady = $video !== null && $video->status === VideoStatus::Ready && $playlistUrl !== '';
+$shouldPoll = $video !== null && match ($video->status) {
+    VideoStatus::Queued, VideoStatus::Processing => true,
+    default => false,
+};
+$progressPercent = $isReady ? 100 : ($video !== null ? $video->clampedProgress() : 0);
+$viewsCount = $video !== null ? $repository->countViews($video->id) : 0;
+$originalUrl = $video !== null ? $video->originalPath : '';
+$downloadName = $video !== null ? $video->originalFilename : 'video.mp4';
 ?>
 <!doctype html>
 <html lang="ru">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><?= e($video['title'] ?? 'Видео не найдено') ?></title>
+    <title><?= e($video !== null ? $video->title : 'Видео не найдено') ?></title>
     <link rel="stylesheet" href="assets/styles.css">
     <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
 </head>
@@ -38,9 +41,9 @@ $downloadName = $video !== null ? (string) ($video['original_filename'] ?? 'vide
             <h1>Видео не найдено</h1>
             <p class="muted">Проверьте ссылку или вернитесь к списку видео.</p>
         <?php elseif (!$isReady): ?>
-            <h1 class="watch-title"><?= e((string) ($video['title'] ?? 'Видео')) ?></h1>
-            <div class="alert warning status-panel" data-video-id="<?= e((string) ($video['id'] ?? '')) ?>">
-                <span>Видео сейчас имеет статус: <strong id="status-label"><?= e(status_label((string) ($video['status'] ?? 'unknown'))) ?></strong>.</span>
+            <h1 class="watch-title"><?= e($video->title) ?></h1>
+            <div class="alert warning status-panel" data-video-id="<?= e($video->id) ?>">
+                <span>Видео сейчас имеет статус: <strong id="status-label"><?= e($video->status->label()) ?></strong>.</span>
                 <?php if ($shouldPoll): ?>
                     <span class="muted">Страница обновится автоматически, когда HLS будет готов.</span>
                 <?php endif; ?>
@@ -71,10 +74,10 @@ $downloadName = $video !== null ? (string) ($video['original_filename'] ?? 'vide
                 <?php endif; ?>
             </div>
 
-            <?php if (($video['ffmpeg_log'] ?? '') !== ''): ?>
+            <?php if ($video->ffmpegLog !== ''): ?>
                 <details open id="ffmpeg-log-details">
                     <summary>FFmpeg log</summary>
-                    <pre id="ffmpeg-log"><?= e((string) $video['ffmpeg_log']) ?></pre>
+                    <pre id="ffmpeg-log"><?= e($video->ffmpegLog) ?></pre>
                 </details>
             <?php else: ?>
                 <details id="ffmpeg-log-details" hidden>
@@ -83,7 +86,7 @@ $downloadName = $video !== null ? (string) ($video['original_filename'] ?? 'vide
                 </details>
             <?php endif; ?>
         <?php else: ?>
-            <h1 class="watch-title"><?= e((string) ($video['title'] ?? 'Видео')) ?></h1>
+            <h1 class="watch-title"><?= e($video->title) ?></h1>
             <video id="player" controls playsinline></video>
             <div class="watch-actions">
                 <div class="watch-action">
@@ -110,7 +113,7 @@ $downloadName = $video !== null ? (string) ($video['original_filename'] ?? 'vide
         const message = document.getElementById('player-message');
         const viewsCount = document.getElementById('views-count');
         const source = <?= json_encode($playlistUrl, JSON_UNESCAPED_SLASHES) ?>;
-        const videoId = <?= json_encode((string) ($video['id'] ?? ''), JSON_UNESCAPED_SLASHES) ?>;
+        const videoId = <?= json_encode($video->id, JSON_UNESCAPED_SLASHES) ?>;
         const viewedStorageKey = `videoDemo:viewed:${videoId}`;
         const viewerStorageKey = 'videoDemo:viewerKey';
 

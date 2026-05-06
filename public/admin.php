@@ -11,13 +11,14 @@ ensure_app_directories();
 $repository = app_repository();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $action = (string) ($_POST['action'] ?? '');
-    if ($action === 'drop_stuck') {
-        $stuck = $repository->findByStatuses(['queued', 'processing']);
+    $action = AdminAction::tryFrom(trim((string) ($_POST['action'] ?? '')));
+
+    if ($action === AdminAction::DropStuck) {
+        $stuck = $repository->findByStatuses([VideoStatus::Queued, VideoStatus::Processing]);
         $dropped = 0;
         foreach ($stuck as $video) {
             delete_video_storage_artifacts($video);
-            if ($repository->delete((string) ($video['id'] ?? ''))) {
+            if ($repository->delete($video->id)) {
                 $dropped++;
             }
         }
@@ -26,7 +27,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
-    if ($action === 'delete_one') {
+    if ($action === AdminAction::DeleteOne) {
         $videoId = trim((string) ($_POST['video_id'] ?? ''));
         if ($videoId !== '' && preg_match('/^[a-f0-9]{16}$/i', $videoId) === 1) {
             $video = $repository->find($videoId);
@@ -45,7 +46,7 @@ $droppedParam = $_GET['dropped'] ?? null;
 $droppedFlash = is_numeric($droppedParam) ? (int) $droppedParam : null;
 $deletedOneFlash = isset($_GET['deleted_one']) && $_GET['deleted_one'] === '1';
 
-$stuckVideos = $repository->findByStatuses(['queued', 'processing']);
+$stuckVideos = $repository->findByStatuses([VideoStatus::Queued, VideoStatus::Processing]);
 $allVideos = $repository->all();
 ?>
 <!doctype html>
@@ -114,17 +115,12 @@ $allVideos = $repository->all();
                     </thead>
                     <tbody>
                         <?php foreach ($stuckVideos as $video): ?>
-                            <?php
-                            $status = (string) ($video['status'] ?? '');
-                            $createdAt = (string) ($video['created_at'] ?? '');
-                            $createdTs = $createdAt !== '' ? strtotime($createdAt) : false;
-                            $createdLabel = $createdTs !== false ? date('d.m.y H:i', $createdTs) : '';
-                            ?>
+                            <?php $createdLabel = $video->createdAt->format('d.m.y H:i'); ?>
                             <tr>
-                                <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%); font-family: monospace; font-size: 0.85rem;"><?= e((string) ($video['id'] ?? '')) ?></td>
-                                <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%);"><?= e((string) ($video['title'] ?? '')) ?></td>
-                                <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%);"><?= e(status_label($status)) ?></td>
-                                <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%); text-align: right;"><?= e((string) ((int) ($video['progress_percent'] ?? 0))) ?></td>
+                                <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%); font-family: monospace; font-size: 0.85rem;"><?= e($video->id) ?></td>
+                                <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%);"><?= e($video->title) ?></td>
+                                <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%);"><?= e($video->status->label()) ?></td>
+                                <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%); text-align: right;"><?= e((string) $video->progressPercent) ?></td>
                                 <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%);"><?= e($createdLabel) ?></td>
                             </tr>
                         <?php endforeach; ?>
@@ -156,25 +152,20 @@ $allVideos = $repository->all();
                     <tbody>
                         <?php foreach ($allVideos as $video): ?>
                             <?php
-                            $rowId = (string) ($video['id'] ?? '');
-                            $rowTitle = (string) ($video['title'] ?? '');
-                            $status = (string) ($video['status'] ?? '');
-                            $createdAt = (string) ($video['created_at'] ?? '');
-                            $createdTs = $createdAt !== '' ? strtotime($createdAt) : false;
-                            $createdLabel = $createdTs !== false ? date('d.m.y H:i', $createdTs) : '';
-                            $confirmMessage = 'Удалить видео «' . $rowTitle . '» (' . $rowId . ')? Файлы на диске будут удалены без восстановления.';
+                            $createdLabel = $video->createdAt->format('d.m.y H:i');
+                            $confirmMessage = 'Удалить видео «' . $video->title . '» (' . $video->id . ')? Файлы на диске будут удалены без восстановления.';
                             $confirmJson = json_encode($confirmMessage, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
                             ?>
                             <tr>
-                                <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%); font-family: monospace; font-size: 0.85rem;"><?= e($rowId) ?></td>
-                                <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%);"><?= e($rowTitle) ?></td>
-                                <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%);"><?= e(status_label($status)) ?></td>
-                                <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%); text-align: right;"><?= e((string) ((int) ($video['progress_percent'] ?? 0))) ?></td>
+                                <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%); font-family: monospace; font-size: 0.85rem;"><?= e($video->id) ?></td>
+                                <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%);"><?= e($video->title) ?></td>
+                                <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%);"><?= e($video->status->label()) ?></td>
+                                <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%); text-align: right;"><?= e((string) $video->progressPercent) ?></td>
                                 <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%);"><?= e($createdLabel) ?></td>
                                 <td style="padding: 0.5rem; border-bottom: 1px solid rgb(255 255 255 / 8%); text-align: right;">
                                     <form method="post" action="admin.php" style="display: inline;" onsubmit="return confirm(<?= $confirmJson ?>);">
                                         <input type="hidden" name="action" value="delete_one">
-                                        <input type="hidden" name="video_id" value="<?= e($rowId) ?>">
+                                        <input type="hidden" name="video_id" value="<?= e($video->id) ?>">
                                         <button type="submit" class="button button-danger" style="font-size: 0.85rem; padding: 0.35rem 0.65rem;">Удалить</button>
                                     </form>
                                 </td>

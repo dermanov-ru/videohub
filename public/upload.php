@@ -11,14 +11,14 @@ ensure_app_directories();
 $repository = app_repository();
 $categories = $repository->categoriesWithCounts();
 $errors = [];
-$maxUploadBytes = 1024 * 1024 * 1024;
-$maxUploadSizeLabel = '1 ГБ';
+$maxUploadBytes = UploadLimits::MAX_BYTES;
+$maxUploadSizeLabel = UploadLimits::LABEL;
 $isAjaxUpload = strcasecmp((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? ''), 'XMLHttpRequest') === 0;
 
 /**
  * @param array<string, mixed> $payload
  */
-function upload_json_response(int $statusCode, array $payload): void
+function upload_json_response(int $statusCode, array $payload): never
 {
     http_response_code($statusCode);
     header('Content-Type: application/json; charset=utf-8');
@@ -30,12 +30,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $file = $_FILES['video'] ?? null;
     $title = trim((string) ($_POST['title'] ?? ''));
     $categoryId = (int) ($_POST['category_id'] ?? 0);
-    $categoryIds = array_map(static fn (array $category): int => (int) $category['id'], $categories);
+    $categoryIds = array_map(static fn (Category $category): int => $category->id, $categories);
 
     if (!is_array($file)) {
         $errors[] = 'Выберите MP4-файл для загрузки.';
     } elseif (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-        $errors[] = upload_error_message((int) ($file['error'] ?? UPLOAD_ERR_NO_FILE));
+        $errors[] = UploadError::fromCode((int) ($file['error'] ?? UPLOAD_ERR_NO_FILE))->message();
     } elseif (!is_uploaded_file((string) $file['tmp_name'])) {
         $errors[] = 'Файл не прошёл проверку загрузки.';
     } elseif ((int) $file['size'] > $maxUploadBytes) {
@@ -69,30 +69,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!move_uploaded_file((string) $file['tmp_name'], $originalAbsolutePath)) {
             $errors[] = 'Не удалось сохранить оригинальный файл.';
         } else {
-            $now = gmdate(DATE_ATOM);
-            $video = [
-                'id' => $id,
-                'category_id' => $categoryId,
-                'title' => $safeTitle,
-                'original_filename' => (string) $file['name'],
-                'original_path' => $originalRelativePath,
-                'hls_playlist_path' => $hlsRelativePlaylist,
-                'thumbnail_path' => null,
-                'preview_path' => null,
-                'status' => 'queued',
-                'progress_percent' => 0,
-                'ffmpeg_log' => '',
-                'queued_at' => $now,
-                'processing_started_at' => null,
-                'processed_at' => null,
-                'created_at' => $now,
-                'updated_at' => $now,
-            ];
+            $selectedCategory = null;
+            foreach ($categories as $cat) {
+                if ($cat->id === $categoryId) {
+                    $selectedCategory = $cat;
+                    break;
+                }
+            }
+
+            if ($selectedCategory === null) {
+                $errors[] = 'Выберите категорию видео.';
+            } else {
+            $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+            $video = new Video(
+                id: $id,
+                categoryId: $categoryId,
+                categoryName: $selectedCategory->name,
+                categorySlug: $selectedCategory->slug,
+                title: $safeTitle,
+                originalFilename: (string) $file['name'],
+                originalPath: $originalRelativePath,
+                hlsPlaylistPath: $hlsRelativePlaylist,
+                thumbnailPath: null,
+                previewPath: null,
+                status: VideoStatus::Queued,
+                progressPercent: 0,
+                ffmpegLog: '',
+                queuedAt: $now,
+                processingStartedAt: null,
+                processedAt: null,
+                createdAt: $now,
+                updatedAt: $now,
+            );
 
             $repository->create($video);
 
             try {
-                (new QueuePublisher())->publishVideo($id);
+                app_publisher()->publishVideo($id);
                 $watchUrl = 'watch.php?id=' . urlencode($id);
                 if ($isAjaxUpload) {
                     header('Location: ' . $watchUrl);
@@ -107,7 +120,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } catch (Throwable $exception) {
                 $errorMessage = 'Could not enqueue video job: ' . $exception->getMessage();
                 $repository->update($id, [
-                    'status' => 'failed',
+                    'status' => VideoStatus::Failed,
                     'ffmpeg_log' => $errorMessage,
                     'processed_at' => gmdate(DATE_ATOM),
                 ]);
@@ -122,6 +135,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 redirect('watch.php?id=' . urlencode($id));
+            }
             }
         }
     }
@@ -201,9 +215,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <select name="category_id" required>
                         <option value="">Выберите категорию</option>
                         <?php foreach ($categories as $category): ?>
-                            <?php $selected = (string) ($_POST['category_id'] ?? '') === (string) $category['id']; ?>
-                            <option value="<?= e((string) $category['id']) ?>"<?= $selected ? ' selected' : '' ?>>
-                                <?= e((string) $category['name']) ?>
+                            <?php $selected = (string) ($_POST['category_id'] ?? '') === (string) $category->id; ?>
+                            <option value="<?= e((string) $category->id) ?>"<?= $selected ? ' selected' : '' ?>>
+                                <?= e($category->name) ?>
                             </option>
                         <?php endforeach; ?>
                     </select>

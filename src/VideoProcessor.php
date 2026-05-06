@@ -2,40 +2,39 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/paths.php';
+
 final class VideoProcessor
 {
-    private string $ffmpegBinary;
-
-    public function __construct(string $ffmpegBinary = 'ffmpeg')
-    {
-        $this->ffmpegBinary = $ffmpegBinary;
+    public function __construct(
+        private readonly string $ffmpegBinary = 'ffmpeg',
+    ) {
     }
 
-    /**
-     * @param array<string, mixed> $video
-     * @return array{success: bool, log: string, playlist_path: string|null}
-     */
-    public function convertToHls(array $video): array
+    public function convertToHls(Video $video): ConversionResult
     {
-        $inputPath = (string) ($video['original_absolute_path'] ?? '');
-        $outputDirectory = (string) ($video['hls_absolute_directory'] ?? '');
+        $inputPath = public_path($video->originalPath);
+        $hlsDirRelative = dirname(str_replace('\\', '/', $video->hlsPlaylistPath));
+        $outputDirectory = $hlsDirRelative !== '.' && $hlsDirRelative !== ''
+            ? public_path($hlsDirRelative)
+            : public_path('storage/hls/' . $video->id);
         $playlistPath = $outputDirectory . DIRECTORY_SEPARATOR . 'index.m3u8';
         $segmentPattern = $outputDirectory . DIRECTORY_SEPARATOR . 'segment_%03d.ts';
 
         if ($inputPath === '' || !is_file($inputPath)) {
-            return [
-                'success' => false,
-                'log' => 'Original video file was not found.',
-                'playlist_path' => null,
-            ];
+            return new ConversionResult(
+                success: false,
+                log: 'Original video file was not found.',
+                playlistPath: null,
+            );
         }
 
         if (!is_dir($outputDirectory) && !mkdir($outputDirectory, 0775, true) && !is_dir($outputDirectory)) {
-            return [
-                'success' => false,
-                'log' => 'Could not create HLS output directory.',
-                'playlist_path' => null,
-            ];
+            return new ConversionResult(
+                success: false,
+                log: 'Could not create HLS output directory.',
+                playlistPath: null,
+            );
         }
 
         $command = implode(' ', [
@@ -59,11 +58,11 @@ final class VideoProcessor
         $result = $this->run($command);
         $log = trim('$ ' . $command . PHP_EOL . $result['output']);
 
-        return [
-            'success' => $result['exit_code'] === 0 && is_file($playlistPath),
-            'log' => $log,
-            'playlist_path' => is_file($playlistPath) ? $playlistPath : null,
-        ];
+        return new ConversionResult(
+            success: $result['exit_code'] === 0 && is_file($playlistPath),
+            log: $log,
+            playlistPath: is_file($playlistPath) ? $playlistPath : null,
+        );
     }
 
     /**

@@ -4,15 +4,13 @@ declare(strict_types=1);
 
 final class VideoRepository
 {
-    private PDO $pdo;
-
-    public function __construct(PDO $pdo)
-    {
-        $this->pdo = $pdo;
+    public function __construct(
+        private readonly PDO $pdo,
+    ) {
     }
 
     /**
-     * @return array<int, array<string, mixed>>
+     * @return array<int, Video>
      */
     public function all(): array
     {
@@ -21,35 +19,36 @@ final class VideoRepository
             return [];
         }
 
-        return array_map([$this, 'normalizeRow'], $statement->fetchAll());
+        return array_map(Video::fromRow(...), $statement->fetchAll());
     }
 
     /**
-     * @return array<int, array<string, mixed>>
+     * @return array<int, Video>
      */
     public function allByCategorySlug(string $slug): array
     {
         $statement = $this->pdo->prepare($this->videoSelectSql() . ' WHERE c.slug = :slug ORDER BY v.created_at DESC');
         $statement->execute(['slug' => $slug]);
 
-        return array_map([$this, 'normalizeRow'], $statement->fetchAll());
+        return array_map(Video::fromRow(...), $statement->fetchAll());
     }
 
-    /**
-     * @return array<string, mixed>|null
-     */
-    public function find(string $id): ?array
+    public function find(string $id): ?Video
     {
         $statement = $this->pdo->prepare($this->videoSelectSql() . ' WHERE v.id = :id LIMIT 1');
         $statement->execute(['id' => $id]);
 
         $video = $statement->fetch();
-        return is_array($video) ? $this->normalizeRow($video) : null;
+        if (!is_array($video)) {
+            return null;
+        }
+
+        return Video::fromRow($video);
     }
 
     /**
-     * @param array<int, string> $statuses
-     * @return array<int, array<string, mixed>>
+     * @param array<int, VideoStatus> $statuses
+     * @return array<int, Video>
      */
     public function findByStatuses(array $statuses): array
     {
@@ -61,9 +60,12 @@ final class VideoRepository
         $statement = $this->pdo->prepare(
             $this->videoSelectSql() . ' WHERE v.status IN (' . $placeholders . ') ORDER BY v.created_at DESC'
         );
-        $statement->execute(array_values($statuses));
+        $statement->execute(array_map(
+            static fn (VideoStatus $s): string => $s->value,
+            $statuses
+        ));
 
-        return array_map([$this, 'normalizeRow'], $statement->fetchAll());
+        return array_map(Video::fromRow(...), $statement->fetchAll());
     }
 
     public function delete(string $id): bool
@@ -75,7 +77,7 @@ final class VideoRepository
     }
 
     /**
-     * @return array<int, array<string, mixed>>
+     * @return array<int, Category>
      */
     public function categoriesWithCounts(): array
     {
@@ -94,18 +96,10 @@ final class VideoRepository
             return [];
         }
 
-        return array_map(static function (array $row): array {
-            $row['id'] = (int) $row['id'];
-            $row['videos_count'] = (int) $row['videos_count'];
-
-            return $row;
-        }, $statement->fetchAll());
+        return array_map(Category::fromCountRow(...), $statement->fetchAll());
     }
 
-    /**
-     * @return array<string, mixed>|null
-     */
-    public function findCategoryBySlug(string $slug): ?array
+    public function findCategoryBySlug(string $slug): ?Category
     {
         $statement = $this->pdo->prepare('SELECT id, name, slug FROM categories WHERE slug = :slug LIMIT 1');
         $statement->execute(['slug' => $slug]);
@@ -115,16 +109,10 @@ final class VideoRepository
             return null;
         }
 
-        $category['id'] = (int) $category['id'];
-
-        return $category;
+        return Category::fromSlugRow($category);
     }
 
-    /**
-     * @param array<string, mixed> $video
-     * @return array<string, mixed>
-     */
-    public function create(array $video): array
+    public function create(Video $video): Video
     {
         $statement = $this->pdo->prepare(
             'INSERT INTO videos (
@@ -165,32 +153,31 @@ final class VideoRepository
         );
 
         $statement->execute([
-            'id' => (string) $video['id'],
-            'category_id' => $video['category_id'] ?? null,
-            'title' => (string) $video['title'],
-            'original_filename' => (string) $video['original_filename'],
-            'original_path' => (string) $video['original_path'],
-            'hls_playlist_path' => (string) $video['hls_playlist_path'],
-            'thumbnail_path' => $video['thumbnail_path'] ?? null,
-            'preview_path' => $video['preview_path'] ?? null,
-            'status' => (string) ($video['status'] ?? 'queued'),
-            'progress_percent' => (int) ($video['progress_percent'] ?? 0),
-            'ffmpeg_log' => (string) ($video['ffmpeg_log'] ?? ''),
-            'queued_at' => $this->toMysqlDate($video['queued_at'] ?? null),
-            'processing_started_at' => $this->toMysqlDate($video['processing_started_at'] ?? null),
-            'processed_at' => $this->toMysqlDate($video['processed_at'] ?? null),
-            'created_at' => $this->toMysqlDate($video['created_at'] ?? null) ?? gmdate('Y-m-d H:i:s'),
-            'updated_at' => $this->toMysqlDate($video['updated_at'] ?? null) ?? gmdate('Y-m-d H:i:s'),
+            'id' => $video->id,
+            'category_id' => $video->categoryId,
+            'title' => $video->title,
+            'original_filename' => $video->originalFilename,
+            'original_path' => $video->originalPath,
+            'hls_playlist_path' => $video->hlsPlaylistPath,
+            'thumbnail_path' => $video->thumbnailPath,
+            'preview_path' => $video->previewPath,
+            'status' => $video->status->value,
+            'progress_percent' => $video->progressPercent,
+            'ffmpeg_log' => $video->ffmpegLog,
+            'queued_at' => $this->dateTimeToMysqlOptional($video->queuedAt),
+            'processing_started_at' => $this->dateTimeToMysqlOptional($video->processingStartedAt),
+            'processed_at' => $this->dateTimeToMysqlOptional($video->processedAt),
+            'created_at' => $this->dateTimeToMysqlRequired($video->createdAt),
+            'updated_at' => $this->dateTimeToMysqlRequired($video->updatedAt),
         ]);
 
-        return $video;
+        return $this->find($video->id) ?? $video;
     }
 
     /**
      * @param array<string, mixed> $changes
-     * @return array<string, mixed>|null
      */
-    public function update(string $id, array $changes): ?array
+    public function update(string $id, array $changes): ?Video
     {
         $assignments = [];
         $parameters = ['id' => $id];
@@ -216,9 +203,8 @@ final class VideoRepository
             }
 
             $assignments[] = "{$field} = :{$field}";
-            $parameters[$field] = in_array($field, ['queued_at', 'processing_started_at', 'processed_at'], true)
-                ? $this->toMysqlDate($changes[$field])
-                : $changes[$field];
+            $value = $this->normalizeChangeValue($field, $changes[$field]);
+            $parameters[$field] = $value;
         }
 
         if ($assignments === []) {
@@ -261,21 +247,6 @@ final class VideoRepository
         return $statement->rowCount() > 0;
     }
 
-    /**
-     * @param array<string, mixed> $row
-     * @return array<string, mixed>
-     */
-    private function normalizeRow(array $row): array
-    {
-        $row['progress_percent'] = (int) ($row['progress_percent'] ?? 0);
-        $row['category_id'] = $row['category_id'] === null ? null : (int) $row['category_id'];
-        if (array_key_exists('category_name', $row) && $row['category_name'] === null) {
-            $row['category_name'] = 'Без категории';
-        }
-
-        return $row;
-    }
-
     private function videoSelectSql(): string
     {
         return 'SELECT
@@ -284,6 +255,42 @@ final class VideoRepository
             c.slug AS category_slug
         FROM videos v
         LEFT JOIN categories c ON c.id = v.category_id';
+    }
+
+    private function normalizeChangeValue(string $field, mixed $value): mixed
+    {
+        if ($field === 'status' && $value instanceof VideoStatus) {
+            return $value->value;
+        }
+
+        if (in_array($field, ['queued_at', 'processing_started_at', 'processed_at'], true)) {
+            return $this->normalizeDateChange($value);
+        }
+
+        return $value;
+    }
+
+    private function normalizeDateChange(mixed $value): ?string
+    {
+        if ($value instanceof DateTimeImmutable) {
+            return $this->dateTimeToMysqlOptional($value);
+        }
+
+        return $this->toMysqlDate($value);
+    }
+
+    private function dateTimeToMysqlOptional(?DateTimeImmutable $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        return $value->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+    }
+
+    private function dateTimeToMysqlRequired(DateTimeImmutable $value): string
+    {
+        return $value->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
     }
 
     private function toMysqlDate(mixed $value): ?string

@@ -8,7 +8,7 @@ ensure_app_directories();
 $repository = app_repository();
 $videos = $repository->all();
 $categories = $repository->categoriesWithCounts();
-$totalVideos = array_sum(array_map(static fn (array $category): int => (int) $category['videos_count'], $categories));
+$totalVideos = array_sum(array_map(static fn (Category $category): int => $category->videosCount, $categories));
 ?>
 <!doctype html>
 <html lang="ru">
@@ -41,9 +41,9 @@ $totalVideos = array_sum(array_map(static fn (array $category): int => (int) $ca
                     <strong><?= e((string) $totalVideos) ?></strong>
                 </a>
                 <?php foreach ($categories as $category): ?>
-                    <a class="category-link" href="/category/<?= e((string) $category['slug']) ?>">
-                        <span><?= e((string) $category['name']) ?></span>
-                        <strong><?= e((string) $category['videos_count']) ?></strong>
+                    <a class="category-link" href="/category/<?= e($category->slug) ?>">
+                        <span><?= e($category->name) ?></span>
+                        <strong><?= e((string) $category->videosCount) ?></strong>
                     </a>
                 <?php endforeach; ?>
             </nav>
@@ -60,20 +60,14 @@ $totalVideos = array_sum(array_map(static fn (array $category): int => (int) $ca
                 <div class="social-feed">
                     <?php foreach ($videos as $video): ?>
                         <?php
-                        $status = (string) ($video['status'] ?? 'unknown');
-                        $videoId = (string) ($video['id'] ?? '');
-                        $title = (string) ($video['title'] ?? 'Untitled');
-                        $categoryName = (string) ($video['category_name'] ?? 'Без категории');
-                        $categorySlug = (string) ($video['category_slug'] ?? '');
-                        $isReady = $status === 'ready';
-                        $targetUrl = 'watch.php?id=' . urlencode($videoId);
-                        $thumbnailPath = (string) ($video['thumbnail_path'] ?? '');
-                        $previewPath = (string) ($video['preview_path'] ?? '');
+                        $isReady = $video->isReady();
+                        $targetUrl = $video->watchUrl();
+                        $thumbnailPath = $video->thumbnailPath ?? '';
+                        $previewPath = $video->previewPath ?? '';
                         $hasPreview = $isReady && $previewPath !== '';
-                        $createdAt = (string) ($video['created_at'] ?? '');
-                        $createdTimestamp = $createdAt !== '' ? strtotime($createdAt) : false;
-                        $createdLabel = $createdTimestamp !== false ? date('d.m.y H:i', $createdTimestamp) : '';
+                        $createdLabel = $video->createdAt->format('d.m.y H:i');
                         $thumbnailStyle = $thumbnailPath !== '' ? "background-image: linear-gradient(180deg, transparent 0%, rgb(0 0 0 / 18%) 45%, rgb(0 0 0 / 76%) 100%), url('" . e($thumbnailPath) . "');" : '';
+                        $categorySlug = $video->categorySlug ?? '';
                         ?>
                         <article class="feed-card">
                             <a class="feed-poster<?= $thumbnailPath !== '' ? ' has-thumbnail' : '' ?>" href="<?= e($targetUrl) ?>" aria-label="<?= e($isReady ? 'Смотреть видео' : 'Открыть статус обработки') ?>" style="<?= $thumbnailStyle ?>">
@@ -85,21 +79,19 @@ $totalVideos = array_sum(array_map(static fn (array $category): int => (int) $ca
                                     <span class="poster-play" aria-hidden="true"></span>
                                 <?php else: ?>
                                     <span class="poster-processing" aria-hidden="true"></span>
-                                    <span class="poster-status"><?= e(status_label($status)) ?></span>
+                                    <span class="poster-status"><?= e($video->status->label()) ?></span>
                                 <?php endif; ?>
                             </a>
 
                             <div class="feed-content">
                                 <div class="feed-copy">
                                     <?php if ($categorySlug !== ''): ?>
-                                        <a class="category-pill" href="/category/<?= e($categorySlug) ?>"><?= e($categoryName) ?></a>
+                                        <a class="category-pill" href="/category/<?= e($categorySlug) ?>"><?= e($video->categoryName) ?></a>
                                     <?php else: ?>
-                                        <span class="category-pill"><?= e($categoryName) ?></span>
+                                        <span class="category-pill"><?= e($video->categoryName) ?></span>
                                     <?php endif; ?>
-                                    <h3><?= e($title) ?></h3>
-                                    <?php if ($createdLabel !== ''): ?>
-                                        <p class="feed-meta"><?= e($createdLabel) ?></p>
-                                    <?php endif; ?>
+                                    <h3><?= e($video->title) ?></h3>
+                                    <p class="feed-meta"><?= e($createdLabel) ?></p>
                                 </div>
                             </div>
 

@@ -7,47 +7,51 @@ if (is_file($autoloadPath)) {
     require_once $autoloadPath;
 }
 
+require_once __DIR__ . '/paths.php';
+require_once __DIR__ . '/Domain/VideoStatus.php';
+require_once __DIR__ . '/Domain/UploadError.php';
+require_once __DIR__ . '/Domain/AdminAction.php';
+require_once __DIR__ . '/Domain/ConversionResult.php';
+require_once __DIR__ . '/Domain/Category.php';
+require_once __DIR__ . '/Domain/Video.php';
+require_once __DIR__ . '/Config/AppConfig.php';
+require_once __DIR__ . '/Config/UploadLimits.php';
+require_once __DIR__ . '/Database.php';
 require_once __DIR__ . '/VideoRepository.php';
 require_once __DIR__ . '/VideoProcessor.php';
 require_once __DIR__ . '/QueueConnection.php';
 require_once __DIR__ . '/QueuePublisher.php';
-require_once __DIR__ . '/Database.php';
-
-function base_path(string $path = ''): string
-{
-    $base = dirname(__DIR__);
-
-    return $path === '' ? $base : $base . DIRECTORY_SEPARATOR . ltrim($path, DIRECTORY_SEPARATOR);
-}
-
-function public_path(string $path = ''): string
-{
-    $base = base_path('public');
-
-    return $path === '' ? $base : $base . DIRECTORY_SEPARATOR . ltrim($path, DIRECTORY_SEPARATOR);
-}
-
-function data_path(string $path = ''): string
-{
-    $base = base_path('data');
-
-    return $path === '' ? $base : $base . DIRECTORY_SEPARATOR . ltrim($path, DIRECTORY_SEPARATOR);
-}
 
 function e(mixed $value): string
 {
     return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
-function redirect(string $url): void
+function redirect(string $url): never
 {
     header('Location: ' . $url);
     exit;
 }
 
+function app_config(): AppConfig
+{
+    /** @var AppConfig|null */
+    static $config = null;
+
+    return $config ??= AppConfig::fromEnv();
+}
+
 function app_repository(): VideoRepository
 {
-    return new VideoRepository(Database::connect());
+    return new VideoRepository(Database::connect(app_config()));
+}
+
+function app_publisher(): QueuePublisher
+{
+    /** @var QueuePublisher|null */
+    static $publisher = null;
+
+    return $publisher ??= new QueuePublisher(new QueueConnection(app_config()));
 }
 
 function ensure_app_directories(): void
@@ -70,30 +74,6 @@ function ensure_app_directories(): void
     if (!is_file($legacyMetadataFile)) {
         file_put_contents($legacyMetadataFile, "[]\n");
     }
-}
-
-function upload_error_message(int $code): string
-{
-    return match ($code) {
-        UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'Файл слишком большой для текущих настроек PHP.',
-        UPLOAD_ERR_PARTIAL => 'Файл был загружен не полностью.',
-        UPLOAD_ERR_NO_FILE => 'Выберите MP4-файл для загрузки.',
-        UPLOAD_ERR_NO_TMP_DIR => 'На сервере не настроена временная директория для загрузок.',
-        UPLOAD_ERR_CANT_WRITE => 'Не удалось записать загруженный файл на диск.',
-        UPLOAD_ERR_EXTENSION => 'PHP-расширение остановило загрузку файла.',
-        default => 'Неизвестная ошибка загрузки.',
-    };
-}
-
-function status_label(string $status): string
-{
-    return match ($status) {
-        'queued' => 'в очереди',
-        'ready' => 'готово',
-        'processing' => 'обработка',
-        'failed' => 'ошибка',
-        default => $status,
-    };
 }
 
 /**
@@ -161,22 +141,15 @@ function resolve_safe_public_storage_path(string $relativePath): ?string
     return $resolved;
 }
 
-/**
- * Delete original, HLS directory, thumbnail and preview for a video row (paths from DB).
- *
- * @param array<string, mixed> $video
- */
-function delete_video_storage_artifacts(array $video): void
+function delete_video_storage_artifacts(Video $video): void
 {
-    $originalPath = (string) ($video['original_path'] ?? '');
-    $resolvedOriginal = resolve_safe_public_storage_path($originalPath);
+    $resolvedOriginal = resolve_safe_public_storage_path($video->originalPath);
     if ($resolvedOriginal !== null && is_file($resolvedOriginal)) {
         unlink($resolvedOriginal);
     }
 
-    $playlistPath = (string) ($video['hls_playlist_path'] ?? '');
-    if ($playlistPath !== '') {
-        $hlsDirRelative = dirname(str_replace('\\', '/', $playlistPath));
+    if ($video->hlsPlaylistPath !== '') {
+        $hlsDirRelative = dirname(str_replace('\\', '/', $video->hlsPlaylistPath));
         if ($hlsDirRelative !== '.' && $hlsDirRelative !== '') {
             $resolvedDir = resolve_safe_public_storage_path($hlsDirRelative);
             if ($resolvedDir !== null && is_dir($resolvedDir)) {
@@ -185,17 +158,15 @@ function delete_video_storage_artifacts(array $video): void
         }
     }
 
-    $thumbnailPath = $video['thumbnail_path'] ?? null;
-    if (is_string($thumbnailPath) && $thumbnailPath !== '') {
-        $resolvedThumb = resolve_safe_public_storage_path($thumbnailPath);
+    if ($video->thumbnailPath !== null && $video->thumbnailPath !== '') {
+        $resolvedThumb = resolve_safe_public_storage_path($video->thumbnailPath);
         if ($resolvedThumb !== null && is_file($resolvedThumb)) {
             unlink($resolvedThumb);
         }
     }
 
-    $previewPath = $video['preview_path'] ?? null;
-    if (is_string($previewPath) && $previewPath !== '') {
-        $resolvedPreview = resolve_safe_public_storage_path($previewPath);
+    if ($video->previewPath !== null && $video->previewPath !== '') {
+        $resolvedPreview = resolve_safe_public_storage_path($video->previewPath);
         if ($resolvedPreview !== null && is_file($resolvedPreview)) {
             unlink($resolvedPreview);
         }

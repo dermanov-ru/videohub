@@ -1,0 +1,52 @@
+<?php
+
+declare(strict_types=1);
+
+final readonly class AppConfig
+{
+    public function __construct(
+        public string $mysqlHost,
+        public string $mysqlPort,
+        public string $mysqlDatabase,
+        public string $mysqlUser,
+        public string $mysqlPassword,
+        public string $rabbitHost,
+        public int $rabbitPort,
+        public string $rabbitUser,
+        public string $rabbitPassword,
+        public string $rabbitQueue,
+        public float $rabbitConnectionTimeout,
+        public float $rabbitReadWriteTimeout,
+    ) {
+    }
+
+    public static function fromEnv(): self
+    {
+        return new self(
+            mysqlHost: (string) (getenv('MYSQL_HOST') ?: 'mysql'),
+            mysqlPort: (string) (getenv('MYSQL_PORT') ?: '3306'),
+            mysqlDatabase: (string) (getenv('MYSQL_DATABASE') ?: 'video_hls_demo'),
+            mysqlUser: (string) (getenv('MYSQL_USER') ?: 'video_app'),
+            mysqlPassword: (string) (getenv('MYSQL_PASSWORD') ?: 'video_app_password'),
+            rabbitHost: (string) (getenv('RABBITMQ_HOST') ?: 'rabbitmq'),
+            rabbitPort: (int) (getenv('RABBITMQ_PORT') ?: 5672),
+            rabbitUser: (string) (getenv('RABBITMQ_USER') ?: 'guest'),
+            rabbitPassword: (string) (getenv('RABBITMQ_PASSWORD') ?: 'guest'),
+            rabbitQueue: (string) (getenv('RABBITMQ_QUEUE') ?: 'video_transcoding'),
+            rabbitConnectionTimeout: self::envFloat('RABBITMQ_CONNECTION_TIMEOUT', 3.0),
+            rabbitReadWriteTimeout: self::envFloat('RABBITMQ_READ_WRITE_TIMEOUT', 3.0),
+        );
+    }
+
+    private static function envFloat(string $name, float $default): float
+    {
+        $value = getenv($name);
+        if ($value === false || trim((string) $value) === '') {
+            return $default;
+        }
+
+        $floatValue = (float) $value;
+
+        return $floatValue > 0 ? $floatValue : $default;
+    }
+}
