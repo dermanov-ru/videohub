@@ -83,6 +83,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $errors[] = 'Выберите категорию видео.';
             } else {
                 $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+                $storedSize = filesize($originalAbsolutePath);
+                $originalSizeBytes = ($storedSize !== false && $storedSize > 0)
+                    ? (int) $storedSize
+                    : (int) ($file['size'] ?? 0);
+                if ($originalSizeBytes <= 0) {
+                    $originalSizeBytes = null;
+                }
                 $video = new Video(
                     id: $id,
                     categoryId: $categoryId,
@@ -91,11 +98,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     title: $safeTitle,
                     originalFilename: (string) $file['name'],
                     originalPath: $originalRelativePath,
+                    originalSizeBytes: $originalSizeBytes,
                     hlsPlaylistPath: $hlsRelativePlaylist,
                     thumbnailPath: null,
                     previewPath: null,
                     status: VideoStatus::Queued,
                     progressPercent: 0,
+                    hlsSegmentCount: null,
+                    durationSeconds: null,
                     ffmpegLog: '',
                     queuedAt: $now,
                     processingStartedAt: null,

@@ -91,7 +91,10 @@ $totalVideos = array_sum(array_map(static fn (Category $category): int => $categ
                                         <span class="category-pill"><?= e($video->categoryName) ?></span>
                                     <?php endif; ?>
                                     <h3><?= e($video->title) ?></h3>
-                                    <p class="feed-meta"><?= e($createdLabel) ?></p>
+                                    <div class="feed-meta-row">
+                                        <span class="feed-meta-date"><?= e($createdLabel) ?></span>
+                                        <span class="feed-meta-duration">длительность: <?= e($video->durationCompactLabel()) ?></span>
+                                    </div>
                                 </div>
                             </div>
 

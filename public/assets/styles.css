@@ -246,6 +246,12 @@ select {
     margin: 14px 0;
 }
 
+.watch-detail-stats {
+    font-size: 13px;
+    line-height: 1.55;
+    margin: 0 0 14px;
+}
+
 .watch-action {
     display: inline-grid;
     grid-template-columns: auto auto;
@@ -516,6 +522,23 @@ select {
     color: var(--muted);
     font-size: 13px;
     margin-bottom: 0;
+}
+
+.feed-meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px 14px;
+    color: var(--muted);
+    font-size: 13px;
+    margin: 0;
+}
+
+.feed-meta-row .feed-meta-duration {
+    margin-left: auto;
+    text-align: right;
+    white-space: nowrap;
 }
 
 .category-pill {
@@ -854,6 +877,12 @@ select {
     display: flex;
     justify-content: space-between;
     gap: 16px;
+}
+
+.processing-eta {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.45;
 }
 
 progress {

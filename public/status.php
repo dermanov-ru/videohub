@@ -30,6 +30,8 @@ echo json_encode([
     'status' => $video->status->value,
     'label' => $video->status->label(),
     'progress_percent' => $progressPercent,
+    'duration_seconds' => $video->durationSeconds,
+    'original_size_bytes' => $video->originalSizeBytes,
     'watch_url' => $video->watchUrl(),
     'updated_at' => $video->updatedAt->format(DATE_ATOM),
     'queued_at' => $video->queuedAt?->format(DATE_ATOM),

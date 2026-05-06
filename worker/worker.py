@@ -52,6 +52,8 @@ def update_video(video_id: str, changes: dict[str, Any]) -> dict[str, Any] | Non
         "preview_path",
         "status",
         "progress_percent",
+        "hls_segment_count",
+        "duration_seconds",
         "ffmpeg_log",
         "queued_at",
         "processing_started_at",
@@ -281,6 +283,10 @@ def run_ffmpeg(video_id: str, video: dict[str, Any]) -> tuple[bool, str]:
 
     output_dir.mkdir(parents=True, exist_ok=True)
     duration = probe_duration(original_path)
+    if duration is not None and duration > 0:
+        duration_seconds = max(1, int(round(duration)))
+        update_video(video_id, {"duration_seconds": duration_seconds})
+
     thumbnail_path = generate_thumbnail(video_id, original_path, duration)
     if thumbnail_path is not None:
         update_video(video_id, {"thumbnail_path": thumbnail_path})
@@ -352,6 +358,9 @@ def run_ffmpeg(video_id: str, video: dict[str, Any]) -> tuple[bool, str]:
     hls_success = return_code == 0 and playlist_path.is_file()
     if not hls_success:
         return False, log_output
+
+    segment_count = len(list(output_dir.glob("segment_*.ts")))
+    update_video(video_id, {"hls_segment_count": segment_count})
 
     update_progress(video_id, 90)
     preview_path, preview_log = generate_preview(video_id, original_path, duration)

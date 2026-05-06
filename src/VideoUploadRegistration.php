@@ -49,6 +49,12 @@ final class VideoUploadRegistration
             return new VideoEnqueueResult(false, [$mimeErr]);
         }
 
+        $sizeOnDisk = filesize($absolutePath);
+        if ($sizeOnDisk === false || $sizeOnDisk <= 0) {
+            return new VideoEnqueueResult(false, ['Не удалось определить размер сохранённого файла.']);
+        }
+        $originalSizeBytes = (int) $sizeOnDisk;
+
         $categoryIds = array_map(static fn (Category $c): int => $c->id, $categories);
         if ($categoryId <= 0 || !in_array($categoryId, $categoryIds, true)) {
             return new VideoEnqueueResult(false, ['Выберите категорию видео.']);
@@ -88,11 +94,14 @@ final class VideoUploadRegistration
             title: $safeTitle,
             originalFilename: $originalFilename !== '' ? $originalFilename : ('video.' . $ext),
             originalPath: $originalRelativePath,
+            originalSizeBytes: $originalSizeBytes,
             hlsPlaylistPath: $hlsRelativePlaylist,
             thumbnailPath: null,
             previewPath: null,
             status: VideoStatus::Queued,
             progressPercent: 0,
+            hlsSegmentCount: null,
+            durationSeconds: null,
             ffmpegLog: '',
             queuedAt: $now,
             processingStartedAt: null,

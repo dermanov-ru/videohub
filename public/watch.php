@@ -58,6 +58,11 @@ $downloadName = $video !== null ? $video->originalFilename : 'video.mp4';
                 <p class="muted" id="processing-progress-details">
                     <?= e($shouldPoll ? 'Worker обновляет прогресс по мере обработки видео.' : 'Обработка завершена или остановлена.') ?>
                 </p>
+                <?php if ($shouldPoll): ?>
+                    <p class="processing-eta muted" id="processing-eta"><?= e($video->status === VideoStatus::Queued
+                        ? 'Ориентировочное время появится после старта обработки: оно зависит от очереди и длины ролика.'
+                        : 'Считаем ориентировочное время остатка…') ?></p>
+                <?php endif; ?>
             </div>
             <div class="watch-actions">
                 <div class="watch-action">
@@ -73,6 +78,11 @@ $downloadName = $video !== null ? $video->originalFilename : 'video.mp4';
                     </a>
                 <?php endif; ?>
             </div>
+            <p class="watch-detail-stats muted">
+                Оригинал: <?= e($video->originalSizeLabel()) ?><br>
+                Обработка: <?= e($video->processingDurationLabel()) ?><br>
+                Сегментов HLS: <?= e($video->hlsSegmentCountLabel()) ?>
+            </p>
 
             <?php if ($video->ffmpegLog !== ''): ?>
                 <details open id="ffmpeg-log-details">
@@ -102,6 +112,11 @@ $downloadName = $video !== null ? $video->originalFilename : 'video.mp4';
                     </a>
                 <?php endif; ?>
             </div>
+            <p class="watch-detail-stats muted">
+                Оригинал: <?= e($video->originalSizeLabel()) ?><br>
+                Обработка: <?= e($video->processingDurationLabel()) ?><br>
+                Сегментов HLS: <?= e($video->hlsSegmentCountLabel()) ?>
+            </p>
             <p id="player-message" class="muted"></p>
         <?php endif; ?>
     </section>
@@ -183,12 +198,111 @@ $downloadName = $video !== null ? $video->originalFilename : 'video.mp4';
         const progressBar = document.getElementById('processing-progress-bar');
         const progressPercent = document.getElementById('processing-progress-percent');
         const progressDetails = document.getElementById('processing-progress-details');
+        const etaEl = document.getElementById('processing-eta');
         const videoId = statusPanel.dataset.videoId;
-        const pollIntervalMs = 5000;
+        const pollIntervalMs = 3000;
+
+        function formatEtaRounded(seconds) {
+            if (!Number.isFinite(seconds) || seconds <= 0) {
+                return null;
+            }
+            const s = Math.round(seconds);
+            if (s < 45) {
+                return `~${Math.max(5, s)} с`;
+            }
+            if (s < 90) {
+                return '~1 мин';
+            }
+            const minutes = Math.round(s / 60);
+            if (minutes < 60) {
+                return `~${minutes} мин`;
+            }
+            const h = Math.floor(s / 3600);
+            const restMin = Math.round((s % 3600) / 60);
+            if (restMin === 0) {
+                return `~${h} ч`;
+            }
+
+            return `~${h} ч ${restMin} мин`;
+        }
+
+        function heuristicTotalSeconds(durationSec, sizeBytes) {
+            const base = 25 + 0.22 * durationSec;
+            let extra = 0;
+            if (sizeBytes > 500 * 1024 * 1024) {
+                extra += 120;
+            } else if (sizeBytes > 100 * 1024 * 1024) {
+                extra += 40;
+            }
+
+            return Math.max(30, base + extra);
+        }
+
+        function computeEtaText(data, nowMs) {
+            if (data.status === 'queued') {
+                return 'В очереди: ориентировочное время появится после старта обработки (зависит от загрузки сервера и длины ролика).';
+            }
+            if (data.status !== 'processing') {
+                return '';
+            }
+
+            const p = Number(data.progress_percent);
+            const startedRaw = data.processing_started_at;
+            const started = startedRaw ? Date.parse(startedRaw) : NaN;
+            const dur = data.duration_seconds != null ? Number(data.duration_seconds) : null;
+            const sizeBytes = data.original_size_bytes != null ? Number(data.original_size_bytes) : 0;
+
+            let linearEta = null;
+            if (Number.isFinite(started) && p >= 8) {
+                const elapsedSec = (nowMs - started) / 1000;
+                if (elapsedSec > 3) {
+                    const pEff = Math.max(p, 8);
+                    linearEta = elapsedSec * (100 - p) / pEff;
+                }
+            }
+
+            let heuristicEta = null;
+            if (dur != null && dur > 0 && p < 100) {
+                const total = heuristicTotalSeconds(dur, sizeBytes);
+                heuristicEta = total * (100 - p) / 100;
+            }
+
+            let etaSec = null;
+            if (linearEta != null && heuristicEta != null) {
+                etaSec = Math.max(linearEta, heuristicEta);
+            } else {
+                etaSec = linearEta ?? heuristicEta;
+            }
+
+            if (etaSec == null || !Number.isFinite(etaSec)) {
+                if (p < 8) {
+                    return 'Ориентировочное время станет понятнее, когда прогресс вырастет (кодирование только началось).';
+                }
+
+                return 'Ориентировочное время сейчас сложно оценить — подсказка обновится на следующих шагах.';
+            }
+
+            const capped = Math.min(etaSec, 6 * 3600);
+            const formatted = formatEtaRounded(capped);
+            if (!formatted) {
+                return 'Ориентировочное время сейчас сложно оценить — подсказка обновится на следующих шагах.';
+            }
+
+            return `Примерно осталось: ${formatted} (ориентировочно: прогресс распределён неравномерно).`;
+        }
+
+        function updateEta(data) {
+            if (!etaEl) {
+                return;
+            }
+            etaEl.textContent = computeEtaText(data, Date.now());
+        }
 
         async function pollStatus() {
             const response = await fetch(`status.php?id=${encodeURIComponent(videoId)}`, {cache: 'no-store'});
             if (!response.ok) {
+                window.setTimeout(pollStatus, pollIntervalMs);
+
                 return;
             }
 
@@ -198,24 +312,33 @@ $downloadName = $video !== null ? $video->originalFilename : 'video.mp4';
             progressPercent.textContent = `${data.progress_percent}%`;
 
             if (data.status === 'ready') {
+                if (etaEl) {
+                    etaEl.textContent = '';
+                }
                 progressDetails.textContent = 'Готово. Открываем player...';
                 window.location.reload();
+
                 return;
             }
 
             if (data.status === 'failed') {
+                if (etaEl) {
+                    etaEl.textContent = '';
+                }
                 statusPanel.classList.remove('warning');
                 statusPanel.classList.add('error');
                 progressDetails.textContent = 'Обработка завершилась ошибкой.';
                 logOutput.textContent = data.ffmpeg_log || 'Worker failed without log output.';
                 logDetails.hidden = false;
+
                 return;
             }
 
+            updateEta(data);
             window.setTimeout(pollStatus, pollIntervalMs);
         }
 
-        window.setTimeout(pollStatus, pollIntervalMs);
+        void pollStatus();
     </script>
 <?php endif; ?>
 </body>
