@@ -1,6 +1,6 @@
 # PHP Video HLS Demo
 
-Минимальный учебный проект: загрузка MP4, постановка задачи в RabbitMQ, фоновая конвертация в HLS через Python worker + FFmpeg, генерация коротких preview для ленты и воспроизведение через HLS.js.
+Минимальный учебный проект: загрузка видео (популярные контейнеры: MP4, MOV, WebM, MKV и др.), постановка задачи в RabbitMQ, фоновая конвертация в HLS через Python worker + FFmpeg, генерация коротких preview для ленты и воспроизведение через HLS.js.
 
 Подробное описание архитектуры и flow находится в [GUIDE.md](GUIDE.md).
 
@@ -8,7 +8,7 @@
 
 - Docker Compose
 
-Docker Compose является основным способом запуска, потому что проект состоит из четырёх сервисов: PHP web app, MySQL, RabbitMQ и Python worker.
+Docker Compose — основной способ запуска: **пять** сервисов — PHP web app, **upload-service (Go)**, MySQL, RabbitMQ и Python worker.
 
 Для ручного запуска без Docker понадобятся:
 
@@ -18,28 +18,40 @@ Docker Compose является основным способом запуска
 - RabbitMQ
 - Composer dependencies из `composer.json`
 - Python 3.12+ и зависимости из `worker/requirements.txt`
+- Для сборки upload-service: Go 1.22+ (или только Docker для образа)
 - Браузер с поддержкой HLS.js
 
 ## Запуск
 
-Через Docker Compose:
+Через Docker Compose (из корня репозитория):
 
 ```bash
-cd video-hls-demo
 docker compose up --build -d
 docker compose exec app php bin/migrate.php
 ```
 
 Откройте http://localhost:8080.
 
-RabbitMQ Management UI доступен по адресу http://localhost:15672.
+RabbitMQ Management UI: http://localhost:15672.
 
-MySQL доступен внутри Compose как `mysql:3306`. База по умолчанию: `video_hls_demo`.
+**Сервис загрузки (Go)** слушает внутри сети Compose порт **8090**, на хост проброшен **8095** (`8095:8090`). Проверка:
+
+```bash
+curl -sS http://localhost:8095/healthz
+```
+
+MySQL внутри Compose: `mysql:3306`. База по умолчанию: `video_hls_demo`.
 
 Лог web-приложения:
 
 ```bash
 docker compose logs -f app
+```
+
+Лог upload-service:
+
+```bash
+docker compose logs -f upload-service
 ```
 
 Лог worker-а:
@@ -61,23 +73,34 @@ docker compose up --build -d
 docker compose exec app php bin/migrate.php
 ```
 
+### Переменные окружения (загрузка)
+
+| Переменная | Где | Назначение |
+|------------|-----|------------|
+| `UPLOAD_SERVICE_PUBLIC_URL` | **app** | Базовый URL upload-service **как его видит браузер** (без завершающего `/`). Пример dev: `http://localhost:8095`. Если не задан, страница `upload.php` использует только multipart в PHP (ограничения `post_max_size` остаются). |
+| `UPLOAD_CORS_ALLOW_ORIGIN` | **upload-service** | Значение заголовка `Access-Control-Allow-Origin` для запросов с сайта. Должен **точно совпадать** с origin страницы приложения (схема + хост + порт). Пример dev: `http://localhost:8080`. |
+| `UPLOAD_MAX_BYTES` | **upload-service** | Максимальный размер одной загрузки (байты). Согласуйте с `UploadLimits::MAX_BYTES` в PHP (по умолчанию 1 ГиБ: `1073741824`). |
+| `UPLOAD_ORIGINALS_DIR` | **upload-service** | Каталог оригиналов внутри контейнера (в Compose: `/app/public/storage/originals`, общий том с `app` и `worker`). |
+
+В **docker-compose.prod.yml** заданы примеры для боевого хоста (`UPLOAD_SERVICE_PUBLIC_URL` / `UPLOAD_CORS_ALLOW_ORIGIN` под ваш домен и порты). При смене домена или HTTPS обновите оба значения.
+
 Локально без Docker:
 
 ```bash
-cd video-hls-demo
-php -S localhost:8000 -t public
+php -S localhost:8000 -t public public/router.php
 ```
 
-Загрузите MP4-файл. Upload быстро сохранит файл, поставит job в очередь и откроет страницу статуса. После обработки worker-ом страница автоматически обновится и покажет player, а на главной появится hover-preview без звука.
+Загрузите видеофайл поддерживаемого формата. При настроенном URL сервиса загрузки браузер отправит файл чанками в Go, затем зарегистрирует ролик в PHP; иначе файл уйдёт multipart в PHP. После успеха откроется страница статуса; после обработки worker-ом появится плеер и hover-preview на главной.
 
 ## Сервисы
 
-- `app`: PHP 8.5 web-приложение, принимает upload, пишет metadata в MySQL и публикует job в RabbitMQ.
-- `worker`: Python consumer, читает очередь `video_transcoding`, запускает FFmpeg, генерирует HLS/thumbnail/preview и обновляет статусы в MySQL.
-- `rabbitmq`: брокер очереди и Management UI.
-- `mysql`: хранит метаданные видео и уникальные просмотры.
+- `app`: PHP web-приложение (каталоги, MySQL, публикация в RabbitMQ, страницы и API регистрации после чанковой загрузки).
+- `upload-service`: **Go** — приём файла чанками (`POST /v1/uploads`, `PUT …/chunk` с `Content-Range`, `POST …/complete`), сохранение в `public/storage/originals/{id}.{ext}`.
+- `worker`: Python consumer, очередь `video_transcoding`, FFmpeg, HLS / thumbnail / preview, обновление MySQL.
+- `rabbitmq`: брокер и Management UI.
+- `mysql`: метаданные видео и уникальные просмотры.
 
-## Миграции И Данные
+## Миграции и данные
 
 Схема MySQL создаётся SQL-миграциями из `database/migrations/`. Runner `bin/migrate.php` ведёт таблицу `schema_migrations`, поэтому команду можно запускать повторно:
 
@@ -98,10 +121,11 @@ docker compose exec app php bin/migrate.php
 ## Структура
 
 ```text
-video-hls-demo/
+/
   composer.json
   composer.lock
   docker-compose.yml
+  docker-compose.prod.yml
   Dockerfile
   bin/
     migrate.php
@@ -110,6 +134,7 @@ video-hls-demo/
   public/
     index.php
     upload.php
+    upload_register.php   # JSON: регистрация после чанковой загрузки в Go
     category.php
     router.php
     status.php
@@ -122,24 +147,43 @@ video-hls-demo/
       thumbnails/
       previews/
   src/
+    Config/
+      AppConfig.php       # в т.ч. UPLOAD_SERVICE_PUBLIC_URL
+      UploadLimits.php
+    VideoContainerRules.php   # whitelist расширений и MIME
+    VideoUploadRegistration.php
     Database.php
     VideoRepository.php
     VideoProcessor.php
     QueueConnection.php
     QueuePublisher.php
     helpers.php
+  upload-service/
+    main.go
+    Dockerfile
+    go.mod
   worker/
     worker.py
     requirements.txt
     Dockerfile
 ```
 
-## Как Это Работает
+## Как это работает
 
-1. `upload.php` принимает MP4-файл, категорию видео, валидирует upload и сохраняет оригинал в `public/storage/originals/`.
-2. `VideoRepository` создаёт запись в MySQL table `videos` со статусом `queued` и выбранным `category_id`.
-3. `QueuePublisher` публикует `{ video_id }` в RabbitMQ queue `video_transcoding`.
-4. Python worker читает job, меняет статус на `processing`, запускает FFmpeg и генерирует `index.m3u8` плюс `.ts` segments в `public/storage/hls/{id}/`.
+### Загрузка (два режима)
+
+1. **Чанки через Go** (если задан `UPLOAD_SERVICE_PUBLIC_URL` у `app`):
+   - Браузер: `POST {URL}/v1/uploads` с `filename` и `total_size` → получает `upload_id` и `extension`.
+   - Последовательные `PUT …/v1/uploads/{id}/chunk` с заголовком `Content-Range: bytes START-END/TOTAL`.
+   - `POST …/v1/uploads/{id}/complete` — файл переименовывается в `storage/originals/{id}.{ext}`.
+   - `POST /upload_register.php` (JSON): `upload_id`, `title`, `category_id`, `original_filename`, `original_extension` — проверка файла, `VideoRepository::create`, `QueuePublisher::publishVideo`.
+
+2. **Multipart в PHP** (если URL сервиса загрузки не задан): `upload.php` принимает файл как раньше, валидирует через `VideoContainerRules`, сохраняет в `public/storage/originals/{id}.{ext}`.
+
+Дальше общий pipeline:
+
+3. Запись в MySQL (`videos`, статус `queued`) и публикация `{ video_id }` в RabbitMQ queue `video_transcoding`.
+4. Python worker читает job, меняет статус на `processing`, запускает FFmpeg и генерирует `index.m3u8` плюс `.ts` сегменты в `public/storage/hls/{id}/`.
 5. После успешной HLS-конвертации worker создаёт thumbnail и короткий silent preview в `public/storage/previews/{id}.mp4`: до 10 равномерных фрагментов по 3 секунды, максимум 30 секунд.
 6. Прогресс обработки учитывает обе стадии: HLS-конвертация занимает примерно первые 90%, preview доводит прогресс до 99%, а 100% ставится после завершения всей обработки.
 7. После завершения статус меняется на `ready` или `failed`, а лог FFmpeg сохраняется в MySQL.
@@ -157,7 +201,7 @@ video-hls-demo/
 
 В Docker это работает через `public/router.php`, подключённый к PHP built-in server в `Dockerfile`. Страница категории рендерит `public/category.php`, фильтрует видео по `category.slug` и выводит название категории в `h1`.
 
-## Статусы Видео
+## Статусы видео
 
 - `queued`: файл сохранён, задача опубликована в RabbitMQ.
 - `processing`: Python worker забрал задачу и выполняет HLS-конвертацию, thumbnail и hover-preview.
@@ -176,6 +220,7 @@ docker compose ps
 
 ```bash
 docker compose exec app php -l public/upload.php
+docker compose exec app php -l public/upload_register.php
 docker compose exec app php -l public/index.php
 docker compose exec app php -l public/status.php
 docker compose exec app php -l public/view.php
@@ -193,6 +238,7 @@ docker compose exec worker python -m py_compile worker/worker.py
 
 ```bash
 curl -I http://localhost:8080/
+curl -sS http://localhost:8095/healthz
 ```
 
 Проверить таблицы MySQL:
@@ -218,6 +264,8 @@ docker compose logs worker
 ```
 
 Если hover-preview не появляется на главной, проверьте, что в MySQL у видео заполнено поле `preview_path`, а файл существует в `public/storage/previews/`.
+
+**Чанковая загрузка:** если в браузере ошибки CORS или сеть до порта upload-service, проверьте `UPLOAD_CORS_ALLOW_ORIGIN` (должен совпадать с origin страницы, включая порт) и доступность `UPLOAD_SERVICE_PUBLIC_URL` с машины пользователя (файрвол, проброс порта на хост).
 
 Если upload не ставит задачу в очередь, проверьте RabbitMQ:
 
