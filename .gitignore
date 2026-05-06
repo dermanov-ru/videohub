@@ -1,0 +1,4 @@
+/public/storage/originals/*
+/public/storage/hls/*
+!/public/storage/originals/.gitkeep
+!/public/storage/hls/.gitkeep

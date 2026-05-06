@@ -1,0 +1,9 @@
+services:
+  app:
+    build:
+      context: .
+    ports:
+      - "8080:8000"
+    volumes:
+      - .:/app
+    restart: unless-stopped
