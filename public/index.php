@@ -28,7 +28,6 @@ $totalVideos = array_sum(array_map(static fn (Category $category): int => $categ
         </div>
         <div style="display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center;">
             <a class="button" href="upload.php">Загрузить видео</a>
-            <a class="muted" href="admin.php" style="font-size: 0.9rem;">Админ</a>
         </div>
     </header>
 
