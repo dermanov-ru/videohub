@@ -370,6 +370,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             progressPercent.textContent = '100%';
             progressLabel.textContent = 'Файл загружен. Задача поставлена в очередь.';
             progressDetails.textContent = 'Переходим на страницу статуса обработки...';
+            console.info('Upload completed. Received watch URL for processing status page:', watchUrl);
             window.location.href = watchUrl;
             window.setTimeout(() => {
                 window.location.replace(watchUrl);
