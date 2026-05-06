@@ -1,6 +1,6 @@
 # PHP Video HLS Demo Guide
 
-Этот гид описывает архитектуру первой версии demo-проекта: загрузка MP4, HLS-конвертация через FFmpeg и воспроизведение через HLS.js.
+Этот гид описывает архитектуру demo-проекта: загрузка MP4, постановка задачи в RabbitMQ, фоновая HLS-конвертация через Python worker + FFmpeg и воспроизведение через HLS.js.
 
 ## Быстрый Старт
 
@@ -26,14 +26,19 @@ docker compose down
 Browser upload
   -> public/upload.php
   -> public/storage/originals/{id}.mp4
-  -> data/videos.json: status=processing
+  -> data/videos.json: status=queued
+  -> RabbitMQ queue: video_transcoding
+  -> Python worker: status=processing
   -> FFmpeg HLS conversion
   -> public/storage/hls/{id}/index.m3u8
   -> public/storage/hls/{id}/segment_*.ts
   -> data/videos.json: status=ready or failed
+  -> public/status.php polling
   -> public/watch.php
   -> HLS.js playback
 ```
+
+Этот flow намеренно разделяет web-запрос и тяжёлую обработку. Пользователь не ждёт FFmpeg в HTTP-запросе: после upload он сразу попадает на страницу статуса, а конвертация выполняется отдельным worker-процессом.
 
 ## Компоненты
 
@@ -43,7 +48,11 @@ Browser upload
 
 `public/upload.php`
 
-Принимает MP4-файл, валидирует upload, сохраняет оригинал и запускает синхронную HLS-конвертацию.
+Принимает MP4-файл, валидирует upload, сохраняет оригинал, создаёт запись `queued` и публикует job в RabbitMQ.
+
+`public/status.php`
+
+Возвращает JSON-статус видео для polling UI: `queued`, `processing`, `ready`, `failed`.
 
 `public/watch.php`
 
@@ -55,11 +64,44 @@ Browser upload
 
 `src/VideoProcessor.php`
 
-Формирует и запускает FFmpeg-команду, создаёт HLS playlist и `.ts` segments, возвращает статус и лог выполнения.
+Оставлен как PHP-реализация FFmpeg-конвертации, но основной async pipeline использует Python worker.
+
+`src/QueueConnection.php` и `src/QueuePublisher.php`
+
+Инкапсулируют подключение к RabbitMQ и публикацию persistent messages в durable queue.
 
 `src/helpers.php`
 
 Содержит bootstrap, генерацию путей, HTML escaping, redirect и человекочитаемые статусы.
+
+`worker/worker.py`
+
+Долгоживущий Python consumer. Читает RabbitMQ jobs, обновляет `data/videos.json`, запускает FFmpeg через `subprocess`, сохраняет лог и ack-ает сообщение после обработки.
+
+## Границы Ответственности
+
+PHP web app отвечает за:
+
+- приём и валидацию MP4 upload;
+- сохранение оригинального файла;
+- запись metadata в `data/videos.json`;
+- публикацию job в RabbitMQ;
+- отображение списка видео, страницы статуса и player-а.
+
+RabbitMQ отвечает за:
+
+- буферизацию задач конвертации;
+- доставку job worker-у;
+- durable queue и persistent messages для demo-надежности.
+
+Python worker отвечает за:
+
+- получение job из очереди;
+- перевод статуса `queued -> processing`;
+- запуск FFmpeg;
+- запись HLS-файлов;
+- перевод статуса `processing -> ready/failed`;
+- сохранение FFmpeg log.
 
 ## Данные И Файлы
 
@@ -74,6 +116,9 @@ Browser upload
   "hls_playlist_path": "storage/hls/safe-random-id/index.m3u8",
   "status": "ready",
   "ffmpeg_log": "...",
+  "queued_at": "2026-05-06T09:00:00+00:00",
+  "processing_started_at": "2026-05-06T09:00:02+00:00",
+  "processed_at": "2026-05-06T09:00:10+00:00",
   "created_at": "2026-05-06T09:00:00+00:00",
   "updated_at": "2026-05-06T09:00:10+00:00"
 }
@@ -82,6 +127,29 @@ Browser upload
 Исходные видео сохраняются в `public/storage/originals/`.
 
 HLS-артефакты сохраняются в `public/storage/hls/{id}/`.
+
+## Очередь И Worker
+
+RabbitMQ выбран вместо Kafka, потому что задача является background job processing: нужен consumer, ack и возможность retries. Kafka полезнее для event streaming и replayable logs, но для одиночной transcoding queue она избыточна.
+
+Worker сделан на Python, потому что это отдельный фоновый процесс, которому не нужен PHP runtime. Python даёт простой RabbitMQ consumer через `pika` и понятный запуск FFmpeg через `subprocess`.
+
+Статусы:
+
+- `queued`: файл сохранён, job опубликован в RabbitMQ.
+- `processing`: worker забрал job и запустил обработку.
+- `ready`: HLS playlist и segments готовы.
+- `failed`: публикация job или FFmpeg завершились ошибкой.
+
+Очередь называется `video_transcoding`. PHP publisher отправляет сообщение вида:
+
+```json
+{
+  "video_id": "safe-random-id"
+}
+```
+
+Сообщение persistent, очередь durable. Worker использует `prefetch_count=1`, чтобы один worker не забирал несколько тяжёлых FFmpeg jobs одновременно.
 
 ## FFmpeg
 
@@ -101,7 +169,11 @@ ffmpeg -y -i input.mp4 \
 
 ## Docker
 
-Docker-образ основан на `php:8.3-cli` и устанавливает FFmpeg через apt.
+PHP Docker-образ основан на `php:8.3-cli`, устанавливает Composer dependencies и запускает built-in web server.
+
+Python worker-образ основан на `python:3.12-slim`, устанавливает FFmpeg и `pika`.
+
+RabbitMQ запускается отдельным сервисом на `rabbitmq:3-management`.
 
 `docker/php.ini` задаёт лимиты, подходящие для demo upload:
 
@@ -112,7 +184,15 @@ max_execution_time = 0
 memory_limit = 512M
 ```
 
-Compose публикует приложение на `localhost:8080`, внутри контейнера PHP built-in server слушает `0.0.0.0:8000`.
+Compose публикует приложение на `localhost:8080`, внутри контейнера PHP built-in server слушает `0.0.0.0:8000`. RabbitMQ Management UI доступен на `localhost:15672`.
+
+Сервисы:
+
+- `app`: PHP web app, порт `8080:8000`.
+- `worker`: Python FFmpeg worker, без публичных портов.
+- `rabbitmq`: RabbitMQ AMQP `5672` и Management UI `15672`.
+
+`app` и `worker` запускаются от пользователя `1000:1000`, чтобы файлы в bind mount не становились root-owned в WSL.
 
 ## Проверка
 
@@ -121,10 +201,13 @@ Compose публикует приложение на `localhost:8080`, внут�
 ```bash
 docker compose exec app php -l public/index.php
 docker compose exec app php -l public/upload.php
+docker compose exec app php -l public/status.php
 docker compose exec app php -l public/watch.php
 docker compose exec app php -l src/helpers.php
 docker compose exec app php -l src/VideoRepository.php
 docker compose exec app php -l src/VideoProcessor.php
+docker compose exec app php -l src/QueueConnection.php
+docker compose exec app php -l src/QueuePublisher.php
 ```
 
 Проверка FFmpeg:
@@ -133,22 +216,71 @@ docker compose exec app php -l src/VideoProcessor.php
 docker compose exec app ffmpeg -version
 ```
 
+Проверка worker:
+
+```bash
+docker compose logs -f worker
+```
+
 Проверка HTTP:
 
 ```bash
 curl -I http://localhost:8080/
 ```
 
+Проверка RabbitMQ UI:
+
+```bash
+curl -I http://localhost:15672/
+```
+
+Проверка статуса конкретного видео:
+
+```bash
+curl http://localhost:8080/status.php?id=<video-id>
+```
+
+## Troubleshooting
+
+`upload.php` возвращает страницу со статусом `failed` сразу после загрузки:
+
+Проверьте доступность RabbitMQ и логи `app`. Скорее всего PHP publisher не смог подключиться к RabbitMQ или объявить очередь.
+
+```bash
+docker compose logs app
+docker compose logs rabbitmq
+```
+
+Видео остаётся в `queued`:
+
+Проверьте, что worker запущен и подключился к очереди.
+
+```bash
+docker compose ps
+docker compose logs worker
+```
+
+Видео переходит в `failed`:
+
+Откройте `FFmpeg log` в карточке видео. Обычно проблема в неподдерживаемом codec/container, повреждённом файле или ошибке записи в `public/storage/hls/`.
+
+Файлы стали недоступны из WSL:
+
+Восстановите владельца bind mount директорий:
+
+```bash
+docker compose run --rm --user root app chown -R 1000:1000 /app/data /app/public/storage
+```
+
 ## Ограничения Demo-Версии
 
-- Конвертация выполняется синхронно во время upload-запроса.
 - JSON-хранилище подходит для demo, но не для конкурентной production-нагрузки.
-- Нет авторизации, CDN, object storage, очередей и worker-процессов.
+- Нет dead-letter exchange и политики retry/backoff.
+- Нет авторизации, CDN и object storage.
 - Нет adaptive bitrate ladder, генерируется один HLS-вариант.
 
 ## Как Развивать До Production
 
-- Вынести FFmpeg в queue/worker.
 - Хранить оригиналы и HLS в object storage.
 - Добавить CDN перед HLS-артефактами.
 - Перейти с JSON на БД для метаданных.

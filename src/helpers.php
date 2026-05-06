@@ -2,8 +2,15 @@
 
 declare(strict_types=1);
 
+$autoloadPath = __DIR__ . '/../vendor/autoload.php';
+if (is_file($autoloadPath)) {
+    require_once $autoloadPath;
+}
+
 require_once __DIR__ . '/VideoRepository.php';
 require_once __DIR__ . '/VideoProcessor.php';
+require_once __DIR__ . '/QueueConnection.php';
+require_once __DIR__ . '/QueuePublisher.php';
 
 function base_path(string $path = ''): string
 {
@@ -78,6 +85,7 @@ function upload_error_message(int $code): string
 function status_label(string $status): string
 {
     return match ($status) {
+        'queued' => 'в очереди',
         'ready' => 'готово',
         'processing' => 'обработка',
         'failed' => 'ошибка',

@@ -2,8 +2,54 @@ services:
   app:
     build:
       context: .
+      dockerfile: Dockerfile
+    user: "1000:1000"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: guest
+      RABBITMQ_PASSWORD: guest
+      RABBITMQ_QUEUE: video_transcoding
     ports:
       - "8080:8000"
     volumes:
       - .:/app
+      - app_vendor:/app/vendor
     restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    user: "1000:1000"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      APP_ROOT: /app
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: guest
+      RABBITMQ_PASSWORD: guest
+      RABBITMQ_QUEUE: video_transcoding
+    volumes:
+      - .:/app
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  app_vendor:

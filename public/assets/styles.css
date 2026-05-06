@@ -162,6 +162,11 @@ input {
     color: var(--success);
 }
 
+.status-queued {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
 .status-failed {
     border-color: var(--danger);
     color: var(--danger);
@@ -170,6 +175,11 @@ input {
 .status-processing {
     border-color: var(--warning);
     color: var(--warning);
+}
+
+.status-panel {
+    display: grid;
+    gap: 8px;
 }
 
 video {

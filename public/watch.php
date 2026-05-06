@@ -10,6 +10,7 @@ $id = (string) ($_GET['id'] ?? '');
 $video = $id !== '' ? app_repository()->find($id) : null;
 $playlistUrl = $video !== null ? (string) ($video['hls_playlist_path'] ?? '') : '';
 $isReady = $video !== null && ($video['status'] ?? '') === 'ready' && $playlistUrl !== '';
+$shouldPoll = $video !== null && in_array(($video['status'] ?? ''), ['queued', 'processing'], true);
 ?>
 <!doctype html>
 <html lang="ru">
@@ -33,12 +34,23 @@ $isReady = $video !== null && ($video['status'] ?? '') === 'ready' && $playlistU
             <p class="muted">Проверьте ссылку или вернитесь к списку видео.</p>
         <?php elseif (!$isReady): ?>
             <h1><?= e((string) ($video['title'] ?? 'Видео')) ?></h1>
-            <div class="alert warning">Видео сейчас имеет статус: <?= e(status_label((string) ($video['status'] ?? 'unknown'))) ?>.</div>
+            <div class="alert warning status-panel" data-video-id="<?= e((string) ($video['id'] ?? '')) ?>">
+                Видео сейчас имеет статус:
+                <strong id="status-label"><?= e(status_label((string) ($video['status'] ?? 'unknown'))) ?></strong>.
+                <?php if ($shouldPoll): ?>
+                    <span class="muted">Страница обновится автоматически, когда HLS будет готов.</span>
+                <?php endif; ?>
+            </div>
 
             <?php if (($video['ffmpeg_log'] ?? '') !== ''): ?>
-                <details open>
+                <details open id="ffmpeg-log-details">
                     <summary>FFmpeg log</summary>
-                    <pre><?= e((string) $video['ffmpeg_log']) ?></pre>
+                    <pre id="ffmpeg-log"><?= e((string) $video['ffmpeg_log']) ?></pre>
+                </details>
+            <?php else: ?>
+                <details id="ffmpeg-log-details" hidden>
+                    <summary>FFmpeg log</summary>
+                    <pre id="ffmpeg-log"></pre>
                 </details>
             <?php endif; ?>
         <?php else: ?>
@@ -66,6 +78,41 @@ $isReady = $video !== null && ($video['status'] ?? '') === 'ready' && $playlistU
         } else {
             message.textContent = 'Ваш браузер не поддерживает HLS playback.';
         }
+    </script>
+<?php elseif ($shouldPoll): ?>
+    <script>
+        const statusPanel = document.querySelector('.status-panel');
+        const statusLabel = document.getElementById('status-label');
+        const logDetails = document.getElementById('ffmpeg-log-details');
+        const logOutput = document.getElementById('ffmpeg-log');
+        const videoId = statusPanel.dataset.videoId;
+
+        async function pollStatus() {
+            const response = await fetch(`status.php?id=${encodeURIComponent(videoId)}`, {cache: 'no-store'});
+            if (!response.ok) {
+                return;
+            }
+
+            const data = await response.json();
+            statusLabel.textContent = data.label;
+
+            if (data.status === 'ready') {
+                window.location.reload();
+                return;
+            }
+
+            if (data.status === 'failed') {
+                statusPanel.classList.remove('warning');
+                statusPanel.classList.add('error');
+                logOutput.textContent = data.ffmpeg_log || 'Worker failed without log output.';
+                logDetails.hidden = false;
+                return;
+            }
+
+            window.setTimeout(pollStatus, 2000);
+        }
+
+        window.setTimeout(pollStatus, 2000);
     </script>
 <?php endif; ?>
 </body>

@@ -51,6 +51,8 @@ $videos = app_repository()->all();
                         <div class="actions">
                             <?php if (($video['status'] ?? '') === 'ready'): ?>
                                 <a href="watch.php?id=<?= urlencode((string) $video['id']) ?>">Смотреть</a>
+                            <?php else: ?>
+                                <a href="watch.php?id=<?= urlencode((string) $video['id']) ?>">Статус</a>
                             <?php endif; ?>
 
                             <?php if (($video['ffmpeg_log'] ?? '') !== ''): ?>

@@ -8,7 +8,6 @@ ensure_app_directories();
 
 $repository = app_repository();
 $errors = [];
-$notice = null;
 $maxUploadBytes = 500 * 1024 * 1024;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -44,41 +43,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $hlsRelativeDirectory = 'storage/hls/' . $id;
         $hlsRelativePlaylist = $hlsRelativeDirectory . '/index.m3u8';
         $originalAbsolutePath = public_path($originalRelativePath);
-        $hlsAbsoluteDirectory = public_path($hlsRelativeDirectory);
 
         if (!move_uploaded_file((string) $file['tmp_name'], $originalAbsolutePath)) {
             $errors[] = 'Не удалось сохранить оригинальный файл.';
         } else {
+            $now = gmdate(DATE_ATOM);
             $video = [
                 'id' => $id,
                 'title' => $safeTitle,
                 'original_filename' => (string) $file['name'],
                 'original_path' => $originalRelativePath,
                 'hls_playlist_path' => $hlsRelativePlaylist,
-                'status' => 'processing',
+                'status' => 'queued',
                 'ffmpeg_log' => '',
-                'created_at' => gmdate(DATE_ATOM),
-                'updated_at' => gmdate(DATE_ATOM),
+                'queued_at' => $now,
+                'processing_started_at' => null,
+                'processed_at' => null,
+                'created_at' => $now,
+                'updated_at' => $now,
             ];
 
             $repository->create($video);
 
-            $processor = new VideoProcessor();
-            $result = $processor->convertToHls($video + [
-                'original_absolute_path' => $originalAbsolutePath,
-                'hls_absolute_directory' => $hlsAbsoluteDirectory,
-            ]);
-
-            $repository->update($id, [
-                'status' => $result['success'] ? 'ready' : 'failed',
-                'ffmpeg_log' => $result['log'],
-            ]);
-
-            if ($result['success']) {
+            try {
+                (new QueuePublisher())->publishVideo($id);
+                redirect('watch.php?id=' . urlencode($id));
+            } catch (Throwable $exception) {
+                $repository->update($id, [
+                    'status' => 'failed',
+                    'ffmpeg_log' => 'Could not enqueue video job: ' . $exception->getMessage(),
+                    'processed_at' => gmdate(DATE_ATOM),
+                ]);
                 redirect('watch.php?id=' . urlencode($id));
             }
-
-            $notice = 'Видео загружено, но FFmpeg завершился с ошибкой. Лог сохранён в карточке видео.';
         }
     }
 }
@@ -99,11 +96,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     <section class="card">
         <h1>Загрузить MP4</h1>
-        <p class="muted">После загрузки файл будет синхронно сконвертирован в HLS через FFmpeg.</p>
-
-        <?php if ($notice !== null): ?>
-            <div class="alert warning"><?= e($notice) ?></div>
-        <?php endif; ?>
+        <p class="muted">После загрузки файл попадёт в очередь RabbitMQ, а Python worker сконвертирует его в HLS в фоне.</p>
 
         <?php if ($errors !== []): ?>
             <div class="alert error">
@@ -124,7 +117,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <input type="file" name="video" accept="video/mp4,.mp4" required>
             </label>
 
-            <button type="submit">Загрузить и сконвертировать</button>
+            <button type="submit">Загрузить и поставить в очередь</button>
         </form>
     </section>
 </main>

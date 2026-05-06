@@ -2,3 +2,5 @@
 /public/storage/hls/*
 !/public/storage/originals/.gitkeep
 !/public/storage/hls/.gitkeep
+/vendor/
+/data/videos.json.lock

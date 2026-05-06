@@ -5,10 +5,12 @@ declare(strict_types=1);
 final class VideoRepository
 {
     private string $filePath;
+    private string $lockPath;
 
     public function __construct(string $filePath)
     {
         $this->filePath = $filePath;
+        $this->lockPath = $filePath . '.lock';
 
         $directory = dirname($this->filePath);
         if (!is_dir($directory)) {
@@ -52,9 +54,11 @@ final class VideoRepository
      */
     public function create(array $video): array
     {
-        $videos = $this->load();
-        $videos[] = $video;
-        $this->persist($videos);
+        $this->withExclusiveLock(function () use ($video): void {
+            $videos = $this->load();
+            $videos[] = $video;
+            $this->persist($videos);
+        });
 
         return $video;
     }
@@ -65,24 +69,29 @@ final class VideoRepository
      */
     public function update(string $id, array $changes): ?array
     {
-        $videos = $this->load();
         $updated = null;
 
-        foreach ($videos as $index => $video) {
-            if (($video['id'] ?? null) !== $id) {
-                continue;
+        $this->withExclusiveLock(function () use ($id, $changes, &$updated): void {
+            $videos = $this->load();
+
+            foreach ($videos as $index => $video) {
+                if (($video['id'] ?? null) !== $id) {
+                    continue;
+                }
+
+                $updated = array_merge($video, $changes, ['updated_at' => gmdate(DATE_ATOM)]);
+                $videos[$index] = $updated;
+                break;
             }
 
-            $updated = array_merge($video, $changes, ['updated_at' => gmdate(DATE_ATOM)]);
-            $videos[$index] = $updated;
-            break;
-        }
+            if ($updated !== null) {
+                $this->persist($videos);
+            }
+        });
 
         if ($updated === null) {
             return null;
         }
-
-        $this->persist($videos);
 
         return $updated;
     }
@@ -120,6 +129,25 @@ final class VideoRepository
         if (!rename($tempFile, $this->filePath)) {
             @unlink($tempFile);
             throw new RuntimeException('Could not replace video metadata file.');
+        }
+    }
+
+    private function withExclusiveLock(callable $callback): void
+    {
+        $handle = fopen($this->lockPath, 'c');
+        if ($handle === false) {
+            throw new RuntimeException('Could not open video metadata lock.');
+        }
+
+        try {
+            if (!flock($handle, LOCK_EX)) {
+                throw new RuntimeException('Could not lock video metadata.');
+            }
+
+            $callback();
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
         }
     }
 }
