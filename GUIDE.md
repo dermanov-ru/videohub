@@ -251,8 +251,8 @@ MySQL запускается отдельным сервисом на `mysql:8.4
 `docker/php.ini` задаёт лимиты, подходящие для demo upload:
 
 ```ini
-upload_max_filesize = 10M
-post_max_size = 12M
+upload_max_filesize = 100M
+post_max_size = 102M
 max_execution_time = 0
 memory_limit = 512M
 ```

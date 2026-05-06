@@ -11,7 +11,7 @@ ensure_app_directories();
 $repository = app_repository();
 $categories = $repository->categoriesWithCounts();
 $errors = [];
-$maxUploadBytes = 10 * 1024 * 1024;
+$maxUploadBytes = 100 * 1024 * 1024;
 $maxUploadMegabytes = (int) ($maxUploadBytes / 1024 / 1024);
 $isAjaxUpload = strcasecmp((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? ''), 'XMLHttpRequest') === 0;
 
