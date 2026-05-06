@@ -89,7 +89,8 @@ docker compose exec app php bin/migrate.php
 
 Основные таблицы:
 
-- `videos`: метаданные роликов, пути к original/HLS/thumbnail/preview, статус обработки, прогресс и FFmpeg log.
+- `categories`: справочник категорий с человекочитаемым `slug` для URL вида `/category/{slug}`.
+- `videos`: метаданные роликов, связь с категорией, пути к original/HLS/thumbnail/preview, статус обработки, прогресс и FFmpeg log.
 - `views`: уникальные просмотры с ограничением `(video_id, viewer_key)`.
 
 Просмотр засчитывается на детальной странице при первом нажатии Play. Frontend хранит `viewer_key` и отметку просмотренного видео в `localStorage`, а backend дополнительно защищает счётчик уникальным индексом в MySQL.
@@ -109,6 +110,8 @@ video-hls-demo/
   public/
     index.php
     upload.php
+    category.php
+    router.php
     status.php
     view.php
     watch.php
@@ -133,16 +136,26 @@ video-hls-demo/
 
 ## Как Это Работает
 
-1. `upload.php` принимает MP4-файл, валидирует upload и сохраняет оригинал в `public/storage/originals/`.
-2. `VideoRepository` создаёт запись в MySQL table `videos` со статусом `queued`.
+1. `upload.php` принимает MP4-файл, категорию видео, валидирует upload и сохраняет оригинал в `public/storage/originals/`.
+2. `VideoRepository` создаёт запись в MySQL table `videos` со статусом `queued` и выбранным `category_id`.
 3. `QueuePublisher` публикует `{ video_id }` в RabbitMQ queue `video_transcoding`.
 4. Python worker читает job, меняет статус на `processing`, запускает FFmpeg и генерирует `index.m3u8` плюс `.ts` segments в `public/storage/hls/{id}/`.
 5. После успешной HLS-конвертации worker создаёт thumbnail и короткий silent preview в `public/storage/previews/{id}.mp4`: до 10 равномерных фрагментов по 3 секунды, максимум 30 секунд.
 6. Прогресс обработки учитывает обе стадии: HLS-конвертация занимает примерно первые 90%, preview доводит прогресс до 99%, а 100% ставится после завершения всей обработки.
 7. После завершения статус меняется на `ready` или `failed`, а лог FFmpeg сохраняется в MySQL.
-8. `index.php` показывает thumbnail в ленте и запускает muted preview при hover/focus, если `preview_path` заполнен.
+8. `index.php` показывает слева меню категорий с количеством видео, thumbnail в ленте, категорию в карточке и запускает muted preview при hover/focus, если `preview_path` заполнен.
 9. `watch.php` через `status.php` опрашивает статус и после готовности подключает HLS.js player.
 10. При первом нажатии Play браузер отправляет просмотр в `view.php`; повторный просмотр тем же `viewer_key` не увеличивает счётчик.
+
+## Категории
+
+Категории хранятся в MySQL table `categories` и создаются миграцией. Главная страница выводит боковое меню с количеством видео в каждой категории. Ссылки ведут на ЧПУ-страницы вида:
+
+```text
+/category/music
+```
+
+В Docker это работает через `public/router.php`, подключённый к PHP built-in server в `Dockerfile`. Страница категории рендерит `public/category.php`, фильтрует видео по `category.slug` и выводит название категории в `h1`.
 
 ## Статусы Видео
 

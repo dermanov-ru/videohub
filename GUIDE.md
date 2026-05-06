@@ -49,11 +49,19 @@ Browser upload
 
 `public/index.php`
 
-Показывает список видео из MySQL, статус обработки и ссылку на просмотр для готовых видео. Для готовых роликов с `preview_path` рендерит muted `<video>` и запускает короткий preview при hover/focus на карточке.
+Показывает список видео из MySQL, боковое меню категорий с количеством роликов, статус обработки и ссылку на просмотр для готовых видео. Для готовых роликов с `preview_path` рендерит muted `<video>` и запускает короткий preview при hover/focus на карточке.
+
+`public/category.php`
+
+Рендерит страницу категории по `slug`, выводит название категории в `h1` и фильтрует ленту по `videos.category_id`.
+
+`public/router.php`
+
+Маршрутизирует ЧПУ-ссылки `/category/{slug}` на `public/category.php` при запуске через PHP built-in server.
 
 `public/upload.php`
 
-Принимает MP4-файл, валидирует upload, сохраняет оригинал, создаёт запись `queued` и публикует job в RabbitMQ.
+Принимает MP4-файл и выбранную категорию, валидирует upload, сохраняет оригинал, создаёт запись `queued` и публикует job в RabbitMQ.
 
 `public/status.php`
 
@@ -73,7 +81,7 @@ Browser upload
 
 `src/VideoRepository.php`
 
-Инкапсулирует работу с MySQL: чтение, поиск, создание и обновление видео, а также запись и подсчёт просмотров.
+Инкапсулирует работу с MySQL: чтение, поиск, создание и обновление видео, выборку категорий с количеством роликов, фильтр по категории, а также запись и подсчёт просмотров.
 
 `src/VideoProcessor.php`
 
@@ -125,6 +133,9 @@ MySQL table `videos` хранит метаданные:
 ```json
 {
   "id": "safe-random-id",
+  "category_id": 1,
+  "category_name": "Музыка",
+  "category_slug": "music",
   "title": "Demo video",
   "original_filename": "input.mp4",
   "original_path": "storage/originals/safe-random-id.mp4",
@@ -152,6 +163,8 @@ Hover-preview сохраняется в `public/storage/previews/{id}.mp4`. Эт
 
 MySQL table `views` хранит уникальные просмотры по `(video_id, viewer_key)`. Frontend хранит `viewer_key` и отметку просмотра в `localStorage`, но окончательная защита от повторного инкремента находится на backend через уникальный индекс.
 
+MySQL table `categories` хранит справочник разделов: `id`, `name`, `slug`, `created_at`, `updated_at`. Миграция создаёт базовые категории `Разное`, `Музыка`, `Спорт`, `Обучение`, `Путешествия`; старые видео получают категорию `Разное`.
+
 ## Миграции
 
 Миграции лежат в `database/migrations/` и запускаются через PHP runner:
@@ -162,10 +175,11 @@ docker compose exec app php bin/migrate.php
 
 Runner создаёт служебную таблицу `schema_migrations`, пропускает уже применённые файлы и безопасно импортирует старые записи из `data/videos.json` в MySQL через `INSERT IGNORE`. Это нужно для плавного перехода от JSON-хранилища к таблице `videos` без потери уже загруженных роликов.
 
-Первая миграция создаёт:
+Миграции создают:
 
 - `videos`: основную таблицу метаданных роликов.
 - `views`: таблицу уникальных просмотров.
+- `categories`: справочник категорий с ЧПУ `slug`.
 - `schema_migrations`: список применённых миграций.
 
 Повторный запуск миграций является штатной операцией после `docker compose up --build -d`.

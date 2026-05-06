@@ -16,10 +16,21 @@ final class VideoRepository
      */
     public function all(): array
     {
-        $statement = $this->pdo->query('SELECT * FROM videos ORDER BY created_at DESC');
+        $statement = $this->pdo->query($this->videoSelectSql() . ' ORDER BY v.created_at DESC');
         if ($statement === false) {
             return [];
         }
+
+        return array_map([$this, 'normalizeRow'], $statement->fetchAll());
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function allByCategorySlug(string $slug): array
+    {
+        $statement = $this->pdo->prepare($this->videoSelectSql() . ' WHERE c.slug = :slug ORDER BY v.created_at DESC');
+        $statement->execute(['slug' => $slug]);
 
         return array_map([$this, 'normalizeRow'], $statement->fetchAll());
     }
@@ -29,11 +40,57 @@ final class VideoRepository
      */
     public function find(string $id): ?array
     {
-        $statement = $this->pdo->prepare('SELECT * FROM videos WHERE id = :id LIMIT 1');
+        $statement = $this->pdo->prepare($this->videoSelectSql() . ' WHERE v.id = :id LIMIT 1');
         $statement->execute(['id' => $id]);
 
         $video = $statement->fetch();
         return is_array($video) ? $this->normalizeRow($video) : null;
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function categoriesWithCounts(): array
+    {
+        $statement = $this->pdo->query(
+            'SELECT
+                c.id,
+                c.name,
+                c.slug,
+                COUNT(v.id) AS videos_count
+            FROM categories c
+            LEFT JOIN videos v ON v.category_id = c.id
+            GROUP BY c.id, c.name, c.slug
+            ORDER BY c.name ASC'
+        );
+        if ($statement === false) {
+            return [];
+        }
+
+        return array_map(static function (array $row): array {
+            $row['id'] = (int) $row['id'];
+            $row['videos_count'] = (int) $row['videos_count'];
+
+            return $row;
+        }, $statement->fetchAll());
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function findCategoryBySlug(string $slug): ?array
+    {
+        $statement = $this->pdo->prepare('SELECT id, name, slug FROM categories WHERE slug = :slug LIMIT 1');
+        $statement->execute(['slug' => $slug]);
+
+        $category = $statement->fetch();
+        if (!is_array($category)) {
+            return null;
+        }
+
+        $category['id'] = (int) $category['id'];
+
+        return $category;
     }
 
     /**
@@ -45,6 +102,7 @@ final class VideoRepository
         $statement = $this->pdo->prepare(
             'INSERT INTO videos (
                 id,
+                category_id,
                 title,
                 original_filename,
                 original_path,
@@ -61,6 +119,7 @@ final class VideoRepository
                 updated_at
             ) VALUES (
                 :id,
+                :category_id,
                 :title,
                 :original_filename,
                 :original_path,
@@ -80,6 +139,7 @@ final class VideoRepository
 
         $statement->execute([
             'id' => (string) $video['id'],
+            'category_id' => $video['category_id'] ?? null,
             'title' => (string) $video['title'],
             'original_filename' => (string) $video['original_filename'],
             'original_path' => (string) $video['original_path'],
@@ -109,6 +169,7 @@ final class VideoRepository
         $parameters = ['id' => $id];
         $allowedFields = [
             'title',
+            'category_id',
             'original_filename',
             'original_path',
             'hls_playlist_path',
@@ -180,8 +241,22 @@ final class VideoRepository
     private function normalizeRow(array $row): array
     {
         $row['progress_percent'] = (int) ($row['progress_percent'] ?? 0);
+        $row['category_id'] = $row['category_id'] === null ? null : (int) $row['category_id'];
+        if (array_key_exists('category_name', $row) && $row['category_name'] === null) {
+            $row['category_name'] = 'Без категории';
+        }
 
         return $row;
+    }
+
+    private function videoSelectSql(): string
+    {
+        return 'SELECT
+            v.*,
+            c.name AS category_name,
+            c.slug AS category_slug
+        FROM videos v
+        LEFT JOIN categories c ON c.id = v.category_id';
     }
 
     private function toMysqlDate(mixed $value): ?string

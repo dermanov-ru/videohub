@@ -56,7 +56,43 @@ foreach ($migrationFiles as $migrationFile) {
     echo "Applied {$version}\n";
 }
 
+ensureDefaultCategories($pdo);
 importLegacyVideos($pdo);
+
+function ensureDefaultCategories(PDO $pdo): void
+{
+    try {
+        $statement = $pdo->prepare(
+            'INSERT INTO categories (name, slug, created_at, updated_at)
+            VALUES (:name, :slug, :created_at, :updated_at)
+            ON DUPLICATE KEY UPDATE name = VALUES(name), updated_at = VALUES(updated_at)'
+        );
+    } catch (PDOException) {
+        return;
+    }
+
+    $now = gmdate('Y-m-d H:i:s');
+    foreach ([
+        'misc' => 'Разное',
+        'music' => 'Музыка',
+        'sport' => 'Спорт',
+        'education' => 'Обучение',
+        'travel' => 'Путешествия',
+    ] as $slug => $name) {
+        $statement->execute([
+            'name' => $name,
+            'slug' => $slug,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+    }
+
+    $defaultCategoryId = defaultCategoryId($pdo);
+    if ($defaultCategoryId !== null) {
+        $update = $pdo->prepare('UPDATE videos SET category_id = :category_id WHERE category_id IS NULL');
+        $update->execute(['category_id' => $defaultCategoryId]);
+    }
+}
 
 function importLegacyVideos(PDO $pdo): void
 {
@@ -75,14 +111,17 @@ function importLegacyVideos(PDO $pdo): void
         return;
     }
 
+    $defaultCategoryId = defaultCategoryId($pdo);
     $statement = $pdo->prepare(
         'INSERT IGNORE INTO videos (
             id,
+            category_id,
             title,
             original_filename,
             original_path,
             hls_playlist_path,
             thumbnail_path,
+            preview_path,
             status,
             progress_percent,
             ffmpeg_log,
@@ -93,11 +132,13 @@ function importLegacyVideos(PDO $pdo): void
             updated_at
         ) VALUES (
             :id,
+            :category_id,
             :title,
             :original_filename,
             :original_path,
             :hls_playlist_path,
             :thumbnail_path,
+            :preview_path,
             :status,
             :progress_percent,
             :ffmpeg_log,
@@ -117,11 +158,13 @@ function importLegacyVideos(PDO $pdo): void
 
         $statement->execute([
             'id' => (string) $video['id'],
+            'category_id' => $defaultCategoryId,
             'title' => (string) ($video['title'] ?? 'Untitled'),
             'original_filename' => (string) ($video['original_filename'] ?? 'unknown.mp4'),
             'original_path' => (string) ($video['original_path'] ?? ''),
             'hls_playlist_path' => (string) ($video['hls_playlist_path'] ?? ''),
             'thumbnail_path' => $video['thumbnail_path'] ?? null,
+            'preview_path' => $video['preview_path'] ?? null,
             'status' => (string) ($video['status'] ?? 'queued'),
             'progress_percent' => (int) ($video['progress_percent'] ?? 0),
             'ffmpeg_log' => (string) ($video['ffmpeg_log'] ?? ''),
@@ -138,6 +181,23 @@ function importLegacyVideos(PDO $pdo): void
     if ($imported > 0) {
         echo "Imported {$imported} legacy video records\n";
     }
+}
+
+function defaultCategoryId(PDO $pdo): ?int
+{
+    try {
+        $statement = $pdo->query("SELECT id FROM categories WHERE slug = 'misc' LIMIT 1");
+    } catch (PDOException) {
+        return null;
+    }
+
+    if ($statement === false) {
+        return null;
+    }
+
+    $id = $statement->fetchColumn();
+
+    return $id === false ? null : (int) $id;
 }
 
 function mysqlDate(mixed $value): ?string

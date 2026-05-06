@@ -7,12 +7,27 @@ require_once __DIR__ . '/../src/helpers.php';
 ensure_app_directories();
 
 $repository = app_repository();
+$categories = $repository->categoriesWithCounts();
 $errors = [];
 $maxUploadBytes = 500 * 1024 * 1024;
+$isAjaxUpload = strcasecmp((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? ''), 'XMLHttpRequest') === 0;
+
+/**
+ * @param array<string, mixed> $payload
+ */
+function upload_json_response(int $statusCode, array $payload): void
+{
+    http_response_code($statusCode);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $file = $_FILES['video'] ?? null;
     $title = trim((string) ($_POST['title'] ?? ''));
+    $categoryId = (int) ($_POST['category_id'] ?? 0);
+    $categoryIds = array_map(static fn (array $category): int => (int) $category['id'], $categories);
 
     if (!is_array($file)) {
         $errors[] = 'Выберите MP4-файл для загрузки.';
@@ -36,6 +51,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
+    if ($categoryId <= 0 || !in_array($categoryId, $categoryIds, true)) {
+        $errors[] = 'Выберите категорию видео.';
+    }
+
     if ($errors === []) {
         $id = bin2hex(random_bytes(8));
         $safeTitle = $title !== '' ? $title : pathinfo((string) $file['name'], PATHINFO_FILENAME);
@@ -50,6 +69,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $now = gmdate(DATE_ATOM);
             $video = [
                 'id' => $id,
+                'category_id' => $categoryId,
                 'title' => $safeTitle,
                 'original_filename' => (string) $file['name'],
                 'original_path' => $originalRelativePath,
@@ -70,16 +90,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             try {
                 (new QueuePublisher())->publishVideo($id);
-                redirect('watch.php?id=' . urlencode($id));
+                $watchUrl = 'watch.php?id=' . urlencode($id);
+                if ($isAjaxUpload) {
+                    upload_json_response(201, [
+                        'ok' => true,
+                        'video_id' => $id,
+                        'watch_url' => $watchUrl,
+                    ]);
+                }
+
+                redirect($watchUrl);
             } catch (Throwable $exception) {
+                $errorMessage = 'Could not enqueue video job: ' . $exception->getMessage();
                 $repository->update($id, [
                     'status' => 'failed',
-                    'ffmpeg_log' => 'Could not enqueue video job: ' . $exception->getMessage(),
+                    'ffmpeg_log' => $errorMessage,
                     'processed_at' => gmdate(DATE_ATOM),
                 ]);
+
+                if ($isAjaxUpload) {
+                    upload_json_response(500, [
+                        'ok' => false,
+                        'errors' => [$errorMessage],
+                        'video_id' => $id,
+                        'watch_url' => 'watch.php?id=' . urlencode($id),
+                    ]);
+                }
+
                 redirect('watch.php?id=' . urlencode($id));
             }
         }
+    }
+
+    if ($isAjaxUpload && $errors !== []) {
+        upload_json_response(422, [
+            'ok' => false,
+            'errors' => $errors,
+        ]);
     }
 }
 ?>
@@ -143,6 +190,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <input type="text" name="title" placeholder="Например: Demo video" value="<?= e($_POST['title'] ?? '') ?>">
                 </label>
 
+                <label>
+                    Категория
+                    <select name="category_id" required>
+                        <option value="">Выберите категорию</option>
+                        <?php foreach ($categories as $category): ?>
+                            <?php $selected = (string) ($_POST['category_id'] ?? '') === (string) $category['id']; ?>
+                            <option value="<?= e((string) $category['id']) ?>"<?= $selected ? ' selected' : '' ?>>
+                                <?= e((string) $category['name']) ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
+
                 <label class="file-drop">
                     <span class="file-drop-icon">MP4</span>
                     <strong id="file-drop-title">Выберите видео или перетащите файл</strong>
@@ -174,9 +234,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     const progressPercent = document.getElementById('upload-progress-percent');
     const progressDetails = document.getElementById('upload-progress-details');
     const submitButton = form.querySelector('button[type="submit"]');
+    const formControls = form.querySelectorAll('input, select, button');
+
+    function formatFileSize(bytes) {
+        if (!Number.isFinite(bytes) || bytes <= 0) {
+            return '';
+        }
+
+        const units = ['B', 'KB', 'MB', 'GB'];
+        let size = bytes;
+        let unitIndex = 0;
+
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex += 1;
+        }
+
+        return `${size.toFixed(size >= 10 || unitIndex === 0 ? 0 : 1)} ${units[unitIndex]}`;
+    }
+
+    function setFormDisabled(disabled) {
+        formControls.forEach((control) => {
+            control.disabled = disabled;
+        });
+    }
+
+    function showUploadError(message) {
+        progressLabel.textContent = 'Ошибка загрузки.';
+        progressDetails.textContent = message;
+        setFormDisabled(false);
+    }
 
     fileInput.addEventListener('change', () => {
-        fileDropName.textContent = fileInput.files.length > 0 ? fileInput.files[0].name : 'Файл ещё не выбран';
+        if (fileInput.files.length === 0) {
+            fileDropName.textContent = 'Файл ещё не выбран';
+            return;
+        }
+
+        const file = fileInput.files[0];
+        const size = formatFileSize(file.size);
+        fileDropName.textContent = size !== '' ? `${file.name} (${size})` : file.name;
     });
 
     form.addEventListener('submit', (event) => {
@@ -190,7 +287,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         const request = new XMLHttpRequest();
 
         progressPanel.hidden = false;
-        submitButton.disabled = true;
+        setFormDisabled(true);
         progressBar.value = 0;
         progressPercent.textContent = '0%';
         progressLabel.textContent = 'Загрузка видео на сервер...';
@@ -206,32 +303,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             const percent = Math.round((progressEvent.loaded / progressEvent.total) * 100);
             progressBar.value = percent;
             progressPercent.textContent = `${percent}%`;
+            if (percent >= 100) {
+                progressLabel.textContent = 'Файл получен сервером, ставим задачу в очередь...';
+                progressDetails.textContent = 'Сервер сохраняет файл и публикует задачу для worker-а.';
+            }
         });
 
         request.addEventListener('load', () => {
-            if (request.status >= 200 && request.status < 400) {
+            let data = null;
+            try {
+                data = JSON.parse(request.responseText);
+            } catch (error) {
+                data = null;
+            }
+
+            if (request.status >= 200 && request.status < 400 && data && data.ok && data.watch_url) {
                 progressBar.value = 100;
                 progressPercent.textContent = '100%';
                 progressLabel.textContent = 'Файл загружен. Задача поставлена в очередь.';
                 progressDetails.textContent = 'Переходим на страницу статуса обработки...';
-
-                const redirectUrl = request.responseURL || 'index.php';
-                window.location.href = redirectUrl;
+                window.location.href = data.watch_url;
                 return;
             }
 
-            progressLabel.textContent = 'Ошибка загрузки.';
-            progressDetails.textContent = 'Сервер вернул ошибку. Попробуйте ещё раз или проверьте размер и формат файла.';
-            submitButton.disabled = false;
+            const errors = data && Array.isArray(data.errors) ? data.errors : [];
+            showUploadError(errors.length > 0
+                ? errors.join(' ')
+                : 'Сервер вернул ошибку. Попробуйте ещё раз или проверьте размер и формат файла.');
         });
 
         request.addEventListener('error', () => {
-            progressLabel.textContent = 'Ошибка сети при загрузке.';
-            progressDetails.textContent = 'Проверьте соединение и попробуйте ещё раз.';
-            submitButton.disabled = false;
+            showUploadError('Проверьте соединение и попробуйте ещё раз.');
         });
 
         request.open('POST', form.action || window.location.href);
+        request.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+        request.setRequestHeader('Accept', 'application/json');
         request.send(formData);
     });
 </script>
