@@ -14,6 +14,8 @@ $isReady = $video !== null && ($video['status'] ?? '') === 'ready' && $playlistU
 $shouldPoll = $video !== null && in_array(($video['status'] ?? ''), ['queued', 'processing'], true);
 $progressPercent = $isReady ? 100 : max(0, min(100, (int) ($video['progress_percent'] ?? 0)));
 $viewsCount = $video !== null ? $repository->countViews((string) ($video['id'] ?? '')) : 0;
+$originalUrl = $video !== null ? (string) ($video['original_path'] ?? '') : '';
+$downloadName = $video !== null ? (string) ($video['original_filename'] ?? 'video.mp4') : 'video.mp4';
 ?>
 <!doctype html>
 <html lang="ru">
@@ -36,13 +38,9 @@ $viewsCount = $video !== null ? $repository->countViews((string) ($video['id'] ?
             <h1>Видео не найдено</h1>
             <p class="muted">Проверьте ссылку или вернитесь к списку видео.</p>
         <?php elseif (!$isReady): ?>
-            <h1><?= e((string) ($video['title'] ?? 'Видео')) ?></h1>
-            <p class="watch-views">
-                Просмотры: <strong><?= e((string) $viewsCount) ?></strong>
-            </p>
+            <h1 class="watch-title"><?= e((string) ($video['title'] ?? 'Видео')) ?></h1>
             <div class="alert warning status-panel" data-video-id="<?= e((string) ($video['id'] ?? '')) ?>">
-                Видео сейчас имеет статус:
-                <strong id="status-label"><?= e(status_label((string) ($video['status'] ?? 'unknown'))) ?></strong>.
+                <span>Видео сейчас имеет статус: <strong id="status-label"><?= e(status_label((string) ($video['status'] ?? 'unknown'))) ?></strong>.</span>
                 <?php if ($shouldPoll): ?>
                     <span class="muted">Страница обновится автоматически, когда HLS будет готов.</span>
                 <?php endif; ?>
@@ -58,6 +56,20 @@ $viewsCount = $video !== null ? $repository->countViews((string) ($video['id'] ?
                     <?= e($shouldPoll ? 'Worker обновляет прогресс по мере обработки видео.' : 'Обработка завершена или остановлена.') ?>
                 </p>
             </div>
+            <div class="watch-actions">
+                <div class="watch-action">
+                    <span class="watch-action-icon" aria-hidden="true">👁</span>
+                    <span>Просмотры</span>
+                    <strong><?= e((string) $viewsCount) ?></strong>
+                </div>
+                <?php if ($originalUrl !== ''): ?>
+                    <a class="watch-action" href="<?= e($originalUrl) ?>" download="<?= e($downloadName) ?>">
+                        <span class="watch-action-icon" aria-hidden="true">↓</span>
+                        <span>Оригинал</span>
+                        <strong>Скачать</strong>
+                    </a>
+                <?php endif; ?>
+            </div>
 
             <?php if (($video['ffmpeg_log'] ?? '') !== ''): ?>
                 <details open id="ffmpeg-log-details">
@@ -71,11 +83,22 @@ $viewsCount = $video !== null ? $repository->countViews((string) ($video['id'] ?
                 </details>
             <?php endif; ?>
         <?php else: ?>
-            <h1><?= e((string) ($video['title'] ?? 'Видео')) ?></h1>
-            <p class="watch-views">
-                Просмотры: <strong id="views-count"><?= e((string) $viewsCount) ?></strong>
-            </p>
+            <h1 class="watch-title"><?= e((string) ($video['title'] ?? 'Видео')) ?></h1>
             <video id="player" controls playsinline></video>
+            <div class="watch-actions">
+                <div class="watch-action">
+                    <span class="watch-action-icon" aria-hidden="true">👁</span>
+                    <span>Просмотры</span>
+                    <strong id="views-count"><?= e((string) $viewsCount) ?></strong>
+                </div>
+                <?php if ($originalUrl !== ''): ?>
+                    <a class="watch-action" href="<?= e($originalUrl) ?>" download="<?= e($downloadName) ?>">
+                        <span class="watch-action-icon" aria-hidden="true">↓</span>
+                        <span>Оригинал</span>
+                        <strong>Скачать</strong>
+                    </a>
+                <?php endif; ?>
+            </div>
             <p id="player-message" class="muted"></p>
         <?php endif; ?>
     </section>
@@ -93,7 +116,6 @@ $viewsCount = $video !== null ? $repository->countViews((string) ($video['id'] ?
 
         if (video.canPlayType('application/vnd.apple.mpegurl')) {
             video.src = source;
-            message.textContent = 'Используется native HLS playback.';
         } else if (window.Hls && Hls.isSupported()) {
             const hls = new Hls();
             hls.loadSource(source);

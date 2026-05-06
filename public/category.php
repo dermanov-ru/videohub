@@ -94,7 +94,12 @@ $totalVideos = array_sum(array_map(static fn (array $item): int => (int) $item['
                                     <video class="feed-preview-video" src="/<?= e($previewPath) ?>" muted loop playsinline preload="metadata"></video>
                                 <?php endif; ?>
                                 <span class="poster-glow"></span>
-                                <span class="poster-play" aria-hidden="true"></span>
+                                <?php if ($isReady): ?>
+                                    <span class="poster-play" aria-hidden="true"></span>
+                                <?php else: ?>
+                                    <span class="poster-processing" aria-hidden="true"></span>
+                                    <span class="poster-status"><?= e(status_label($status)) ?></span>
+                                <?php endif; ?>
                             </a>
 
                             <div class="feed-content">
