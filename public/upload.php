@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../src/helpers.php';
 
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+
 ensure_app_directories();
 
 $repository = app_repository();
 $categories = $repository->categoriesWithCounts();
 $errors = [];
-$maxUploadBytes = 500 * 1024 * 1024;
+$maxUploadBytes = 10 * 1024 * 1024;
+$maxUploadMegabytes = (int) ($maxUploadBytes / 1024 / 1024);
 $isAjaxUpload = strcasecmp((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? ''), 'XMLHttpRequest') === 0;
 
 /**
@@ -36,7 +39,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (!is_uploaded_file((string) $file['tmp_name'])) {
         $errors[] = 'Файл не прошёл проверку загрузки.';
     } elseif ((int) $file['size'] > $maxUploadBytes) {
-        $errors[] = 'Файл превышает лимит 500 MB.';
+        $errors[] = 'Файл превышает лимит ' . $maxUploadMegabytes . ' MB.';
     } else {
         $originalName = (string) $file['name'];
         $extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
@@ -92,7 +95,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 (new QueuePublisher())->publishVideo($id);
                 $watchUrl = 'watch.php?id=' . urlencode($id);
                 if ($isAjaxUpload) {
-                    upload_json_response(201, [
+                    header('Location: ' . $watchUrl);
+                    upload_json_response(200, [
                         'ok' => true,
                         'video_id' => $id,
                         'watch_url' => $watchUrl,
@@ -173,7 +177,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <div class="upload-card-header">
                 <p class="eyebrow">Новый ролик</p>
                 <h2>Добавить в ленту</h2>
-                <p class="muted">Поддерживаются MP4-файлы до 500 MB.</p>
+                <p class="muted">Поддерживаются MP4-файлы до <?= e((string) $maxUploadMegabytes) ?> MB.</p>
             </div>
 
             <?php if ($errors !== []): ?>
@@ -185,6 +189,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <?php endif; ?>
 
             <form method="post" enctype="multipart/form-data" class="form upload-form" id="upload-form">
+                <input type="hidden" name="MAX_FILE_SIZE" value="<?= e((string) $maxUploadBytes) ?>">
+
                 <label>
                     Название
                     <input type="text" name="title" placeholder="Например: Demo video" value="<?= e($_POST['title'] ?? '') ?>">
@@ -225,6 +231,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     </section>
 </main>
 <script>
+    const maxUploadBytes = <?= (int) $maxUploadBytes ?>;
+    const maxUploadSizeLabel = '<?= e((string) $maxUploadMegabytes) ?> MB';
     const form = document.getElementById('upload-form');
     const fileInput = form.querySelector('input[type="file"]');
     const fileDropName = document.getElementById('file-drop-name');
@@ -260,9 +268,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     function showUploadError(message) {
+        progressPanel.hidden = false;
+        progressBar.value = 0;
+        progressPercent.textContent = '';
         progressLabel.textContent = 'Ошибка загрузки.';
         progressDetails.textContent = message;
         setFormDisabled(false);
+    }
+
+    function validateSelectedFileSize(file) {
+        if (!file || file.size <= maxUploadBytes) {
+            return true;
+        }
+
+        showUploadError(`Файл ${formatFileSize(file.size)} превышает лимит ${maxUploadSizeLabel}. Выберите файл меньшего размера.`);
+        return false;
     }
 
     fileInput.addEventListener('change', () => {
@@ -273,7 +293,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         const file = fileInput.files[0];
         const size = formatFileSize(file.size);
-        fileDropName.textContent = size !== '' ? `${file.name} (${size})` : file.name;
+        const label = size !== '' ? `${file.name} (${size})` : file.name;
+        fileDropName.textContent = file.size > maxUploadBytes
+            ? `${label} — превышает лимит ${maxUploadSizeLabel}`
+            : label;
     });
 
     form.addEventListener('submit', (event) => {
@@ -282,6 +305,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         event.preventDefault();
+
+        const file = fileInput.files[0] || null;
+        if (!validateSelectedFileSize(file)) {
+            return;
+        }
 
         const formData = new FormData(form);
         const request = new XMLHttpRequest();
@@ -309,20 +337,59 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         });
 
-        request.addEventListener('load', () => {
-            let data = null;
+        let responseHandled = false;
+        let redirectStarted = false;
+
+        function parseUploadResponse() {
             try {
-                data = JSON.parse(request.responseText);
+                return JSON.parse(request.responseText);
             } catch (error) {
-                data = null;
+                return null;
+            }
+        }
+
+        function watchUrlFromResponse(data) {
+            if (data && data.watch_url) {
+                return data.watch_url;
             }
 
-            if (request.status >= 200 && request.status < 400 && data && data.ok && data.watch_url) {
-                progressBar.value = 100;
-                progressPercent.textContent = '100%';
-                progressLabel.textContent = 'Файл загружен. Задача поставлена в очередь.';
-                progressDetails.textContent = 'Переходим на страницу статуса обработки...';
-                window.location.href = data.watch_url;
+            if (data && data.video_id) {
+                return `watch.php?id=${encodeURIComponent(data.video_id)}`;
+            }
+
+            return request.getResponseHeader('Location') || '';
+        }
+
+        function redirectToWatch(watchUrl) {
+            if (redirectStarted || watchUrl === '') {
+                return false;
+            }
+
+            redirectStarted = true;
+            progressBar.value = 100;
+            progressPercent.textContent = '100%';
+            progressLabel.textContent = 'Файл загружен. Задача поставлена в очередь.';
+            progressDetails.textContent = 'Переходим на страницу статуса обработки...';
+            window.location.href = watchUrl;
+            window.setTimeout(() => {
+                window.location.replace(watchUrl);
+            }, 500);
+            return true;
+        }
+
+        function handleUploadComplete() {
+            if (responseHandled || request.readyState !== XMLHttpRequest.DONE) {
+                return;
+            }
+
+            responseHandled = true;
+            const data = parseUploadResponse();
+
+            if (request.status >= 200 && request.status < 300 && data && data.ok && redirectToWatch(watchUrlFromResponse(data))) {
+                return;
+            }
+
+            if (request.status >= 200 && request.status < 300 && redirectToWatch(watchUrlFromResponse(data))) {
                 return;
             }
 
@@ -330,10 +397,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             showUploadError(errors.length > 0
                 ? errors.join(' ')
                 : 'Сервер вернул ошибку. Попробуйте ещё раз или проверьте размер и формат файла.');
-        });
+        }
+
+        request.addEventListener('readystatechange', handleUploadComplete);
+        request.addEventListener('load', handleUploadComplete);
 
         request.addEventListener('error', () => {
             showUploadError('Проверьте соединение и попробуйте ещё раз.');
+        });
+
+        request.addEventListener('loadend', () => {
+            if (redirectStarted || request.status < 200 || request.status >= 300) {
+                return;
+            }
+
+            handleUploadComplete();
         });
 
         request.open('POST', form.action || window.location.href);

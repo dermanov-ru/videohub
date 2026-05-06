@@ -6,3 +6,6 @@
 !/public/storage/thumbnails/.gitkeep
 /vendor/
 /data/videos.json.lock
+
+.env
+

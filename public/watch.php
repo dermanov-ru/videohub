@@ -159,6 +159,7 @@ $viewsCount = $video !== null ? $repository->countViews((string) ($video['id'] ?
         const progressPercent = document.getElementById('processing-progress-percent');
         const progressDetails = document.getElementById('processing-progress-details');
         const videoId = statusPanel.dataset.videoId;
+        const pollIntervalMs = 5000;
 
         async function pollStatus() {
             const response = await fetch(`status.php?id=${encodeURIComponent(videoId)}`, {cache: 'no-store'});
@@ -186,10 +187,10 @@ $viewsCount = $video !== null ? $repository->countViews((string) ($video['id'] ?
                 return;
             }
 
-            window.setTimeout(pollStatus, 2000);
+            window.setTimeout(pollStatus, pollIntervalMs);
         }
 
-        window.setTimeout(pollStatus, 2000);
+        window.setTimeout(pollStatus, pollIntervalMs);
     </script>
 <?php endif; ?>
 </body>
