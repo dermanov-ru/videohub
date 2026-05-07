@@ -32,10 +32,6 @@
           <p class="eyebrow">Новый ролик</p>
           <h2>Добавить в ленту</h2>
           <p class="muted">Поддерживаются популярные видеоформаты до {{ config?.upload_max_label ?? '…' }}.</p>
-          <p v-if="!config?.upload_service_public_url" class="muted">
-            Чанковая загрузка через отдельный сервис отключена (не задан <code>UPLOAD_SERVICE_PUBLIC_URL</code>).
-            Используется загрузка через PHP.
-          </p>
         </div>
         <div v-if="configError" class="alert error">
           <p>{{ configError }}</p>
@@ -74,10 +70,7 @@
           </div>
           <div style="display: flex; flex-wrap: wrap; gap: 12px">
             <button type="submit" :disabled="busy">
-              {{ primaryLabel }}
-            </button>
-            <button type="button" class="button-secondary" :disabled="busy || !file" @click="submitMultipart">
-              Только PHP (multipart)
+              Загрузить
             </button>
           </div>
         </form>
@@ -91,7 +84,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import type { AppConfig, Category } from '@/types';
 import { getCategories, getConfig, invalidateFeedListCache } from '@/lib/api';
-import { registerStoredUpload, uploadChunked, uploadMultipart } from '@/lib/upload';
+import { registerStoredUpload, uploadChunked } from '@/lib/upload';
 
 const router = useRouter();
 const config = ref<AppConfig | null>(null);
@@ -105,12 +98,7 @@ const busy = ref(false);
 const progress = ref(0);
 const message = ref('');
 const messageOk = ref(false);
-
-const primaryLabel = computed(() => {
-  const url = config.value?.upload_service_public_url?.trim();
-  if (url) return 'Загрузить (чанки + регистрация)';
-  return 'Загрузить (multipart)';
-});
+const chunkedUrl = computed(() => config.value?.upload_service_public_url?.trim() || '');
 
 function onFile() {
   const f = fileRef.value?.files?.[0];
@@ -138,58 +126,32 @@ async function onSubmit() {
     messageOk.value = false;
     return;
   }
-  const base = config.value?.upload_service_public_url?.trim();
-  busy.value = true;
-  progress.value = 0;
-  try {
-    if (base) {
-      const { upload_id, extension } = await uploadChunked(f, base, (p) => {
-        progress.value = p;
-      });
-      progress.value = 100;
-      const safeTitle = title.value.trim() || f.name.replace(/\.[^.]+$/, '');
-      const res = await registerStoredUpload({
-        upload_id,
-        title: safeTitle,
-        category_id: categoryId.value,
-        original_filename: f.name,
-        original_extension: extension,
-      });
-      message.value = `Готово. Открываем просмотр…`;
-      messageOk.value = true;
-      invalidateFeedListCache();
-      await router.push(res.watch_url || `/watch/${res.video_id}`);
-      return;
-    }
-    await submitMultipart();
-  } catch (e) {
-    message.value = e instanceof Error ? e.message : String(e);
-    messageOk.value = false;
-  } finally {
-    busy.value = false;
-  }
-}
-
-async function submitMultipart() {
-  message.value = '';
-  const f = file.value;
-  if (!f || categoryId.value <= 0) {
-    message.value = 'Выберите файл и категорию.';
+  const base = chunkedUrl.value;
+  if (!base) {
+    message.value = 'Чанковая загрузка не настроена: задайте UPLOAD_SERVICE_PUBLIC_URL.';
     messageOk.value = false;
     return;
   }
   busy.value = true;
   progress.value = 0;
   try {
-    const fd = new FormData();
-    fd.append('video', f);
-    fd.append('title', title.value.trim() || f.name.replace(/\.[^.]+$/, ''));
-    fd.append('category_id', String(categoryId.value));
-    const res = await uploadMultipart(fd);
+    const { upload_id, extension } = await uploadChunked(f, base, (p) => {
+      progress.value = p;
+    });
     progress.value = 100;
+    const safeTitle = title.value.trim() || f.name.replace(/\.[^.]+$/, '');
+    const res = await registerStoredUpload({
+      upload_id,
+      title: safeTitle,
+      category_id: categoryId.value,
+      original_filename: f.name,
+      original_extension: extension,
+    });
+    message.value = `Готово. Открываем просмотр…`;
     messageOk.value = true;
     invalidateFeedListCache();
     await router.push(res.watch_url || `/watch/${res.video_id}`);
+    return;
   } catch (e) {
     message.value = e instanceof Error ? e.message : String(e);
     messageOk.value = false;
@@ -200,16 +162,6 @@ async function submitMultipart() {
 </script>
 
 <style scoped>
-.button-secondary {
-  display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text);
-  cursor: pointer;
-  font-weight: 700;
-  padding: 12px 18px;
-}
 .file-drop input[type='file'] {
   margin-top: 8px;
 }

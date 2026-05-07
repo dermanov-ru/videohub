@@ -339,10 +339,9 @@
       const progress = ref(0);
       const message = ref('');
       const messageOk = ref(true);
-      const primaryLabel = computed(() => {
-        const url = config.value && config.value.upload_service_public_url && config.value.upload_service_public_url.trim();
-        return url ? 'Загрузить (чанки)' : 'Загрузить (multipart)';
-      });
+      const chunkedUrl = computed(() =>
+        config.value && config.value.upload_service_public_url ? config.value.upload_service_public_url.trim() : '',
+      );
       function onFile() {
         const el = fileRef.value;
         file.value = el && el.files && el.files[0] ? el.files[0] : null;
@@ -365,56 +364,31 @@
           messageOk.value = false;
           return;
         }
-        const base = config.value && config.value.upload_service_public_url ? config.value.upload_service_public_url.trim() : '';
-        busy.value = true;
-        progress.value = 0;
-        try {
-          if (base) {
-            const up = await uploadChunked(f, base, (p) => {
-              progress.value = p;
-            });
-            progress.value = 100;
-            const safeTitle = title.value.trim() || f.name.replace(/\.[^.]+$/, '');
-            const res = await registerStoredUpload({
-              upload_id: up.upload_id,
-              title: safeTitle,
-              category_id: categoryId.value,
-              original_filename: f.name,
-              original_extension: up.extension,
-            });
-            messageOk.value = true;
-            invalidateFeedCache();
-            router.push(res.watch_url || '/watch/' + res.video_id);
-            return;
-          }
-          await submitMultipartInternal();
-        } catch (e) {
-          message.value = e.message || String(e);
-          messageOk.value = false;
-        } finally {
-          busy.value = false;
-        }
-      }
-      async function submitMultipartInternal() {
-        message.value = '';
-        const f = file.value;
-        if (!f || categoryId.value <= 0) {
-          message.value = 'Выберите файл и категорию.';
+        const base = chunkedUrl.value;
+        if (!base) {
+          message.value = 'Чанковая загрузка не настроена: задайте UPLOAD_SERVICE_PUBLIC_URL.';
           messageOk.value = false;
           return;
         }
         busy.value = true;
         progress.value = 0;
         try {
-          const fd = new FormData();
-          fd.append('video', f);
-          fd.append('title', title.value.trim() || f.name.replace(/\.[^.]+$/, ''));
-          fd.append('category_id', String(categoryId.value));
-          const res = await uploadMultipart(fd);
+          const up = await uploadChunked(f, base, (p) => {
+            progress.value = p;
+          });
           progress.value = 100;
+          const safeTitle = title.value.trim() || f.name.replace(/\.[^.]+$/, '');
+          const res = await registerStoredUpload({
+            upload_id: up.upload_id,
+            title: safeTitle,
+            category_id: categoryId.value,
+            original_filename: f.name,
+            original_extension: up.extension,
+          });
           messageOk.value = true;
           invalidateFeedCache();
           router.push(res.watch_url || '/watch/' + res.video_id);
+          return;
         } catch (e) {
           message.value = e.message || String(e);
           messageOk.value = false;
@@ -434,10 +408,9 @@
         progress,
         message,
         messageOk,
-        primaryLabel,
+        chunkedUrl,
         onFile,
         onSubmit,
-        submitMultipartInternal,
       };
     },
     template:
@@ -448,7 +421,6 @@
       '<div><span>2</span><strong>Queue</strong><p>Job уходит в RabbitMQ</p></div><div><span>3</span><strong>Worker</strong><p>FFmpeg генерирует HLS и preview</p></div></div></div>' +
       '<div class="upload-card"><div class="upload-card-header"><p class="eyebrow">Новый ролик</p><h2>Добавить в ленту</h2>' +
       '<p class="muted">Поддерживаются популярные видеоформаты до {{ config ? config.upload_max_label : \'…\' }}.</p>' +
-      '<p v-if="!config || !config.upload_service_public_url" class="muted">Чанковая загрузка отключена (нет UPLOAD_SERVICE_PUBLIC_URL). Используется загрузка через PHP.</p>' +
       '</div>' +
       '<div v-if="configError" class="alert error"><p>{{ configError }}</p></div>' +
       '<div v-if="message" class="alert" :class="messageOk ? \'status\' : \'error\'"><p>{{ message }}</p></div>' +
@@ -462,8 +434,7 @@
       '<div v-if="busy || (progress > 0 && progress <= 100)" class="upload-progress">' +
       '<div class="upload-progress-header"><span>{{ busy ? \'Загрузка…\' : \'Готово\' }}</span><strong>{{ progress }}%</strong></div>' +
       '<progress :value="progress" max="100"></progress><p class="muted">Не закрывайте страницу до завершения загрузки файла.</p></div>' +
-      '<div style="display:flex;flex-wrap:wrap;gap:12px"><button type="submit" :disabled="busy">{{ primaryLabel }}</button>' +
-      '<button type="button" class="upload-alt-btn" :disabled="busy || !file" @click="submitMultipartInternal">Только PHP</button></div></form></div></div></section>',
+      '<div style="display:flex;flex-wrap:wrap;gap:12px"><button type="submit" :disabled="busy">Загрузить</button></div></form></div></div></section>',
   };
 
   const WatchView = {
@@ -891,14 +862,13 @@
       '<div style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:center"><RouterLink class="button" to="/upload">Загрузить видео</RouterLink></div></header>' +
       '<nav class="nav"><RouterLink class="button" to="/" active-class="primary-action">Лента</RouterLink>' +
       '<RouterLink class="button" to="/upload" active-class="primary-action">Загрузить</RouterLink>' +
-      '<RouterLink class="button" to="/admin" active-class="primary-action">Админ</RouterLink></nav><RouterView /></div>',
+      '</nav><RouterView /></div>',
   };
 
   createApp(App).use(router).mount('#app');
 
   const s = document.createElement('style');
   s.textContent =
-    '.upload-alt-btn{display:inline-flex;border:1px solid var(--border);border-radius:999px;background:transparent;color:var(--text);cursor:pointer;font-weight:700;padding:12px 18px}' +
     '.watch-player-shell{background:#000}.watch-video{display:block;width:100%;max-height:76vh}' +
     '.feed-log{white-space:pre-wrap;font-size:12px;max-height:240px;overflow:auto;margin:0 18px 18px}';
   document.head.appendChild(s);

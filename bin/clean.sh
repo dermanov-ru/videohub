@@ -1,3 +1,14 @@
+#Добавил скрипт bin/clean.sh, который умеет:
+#
+#--db: полностью пересоздать MySQL-базу (drop/create) и прогнать php bin/migrate.php
+#--files: очистить public/storage/{originals,hls,thumbnails,previews} (при этом оставляет .gitkeep)
+#--all: сделать и БД, и файлы
+#Запуск:
+#
+#bin/clean.sh --all
+## или без подтверждения:
+#bin/clean.sh --all --yes
+
 #!/usr/bin/env bash
 set -euo pipefail
 

@@ -1,5 +1,7 @@
 services:
   app:
+    hostname: dermanov_videohub_app_host
+    container_name: dermanov_videohub_app_container
     build:
       context: .
       dockerfile: Dockerfile
@@ -20,37 +22,41 @@ services:
       MYSQL_USER: video_app
       MYSQL_PASSWORD: video_app_password
       # Браузер ходит на upload-service с хоста пользователя (тот же хост, порт 8095).
-      UPLOAD_SERVICE_PUBLIC_URL: http://sl-2.dermanov.ru:8095
+      #UPLOAD_SERVICE_PUBLIC_URL: http://sl-2.dermanov.ru:8095
+      UPLOAD_SERVICE_PUBLIC_URL: https://videohub-uploader.dermanov.ru
       CDN_ENABLED: "0"
       CDN_PUBLIC_URL: https://videohub-cdn.dermanov.ru
     ports:
       - "6969:8000"
     volumes:
       - .:/app
-      - app_vendor:/app/vendor
+      - ../docker/vendor:/app/vendor
     restart: unless-stopped
     networks:
       - internal
       - server-overlay
 
   upload-service:
+    hostname: dermanov_videohub_uploader_host
+    container_name: dermanov_videohub_uploader_container
     build:
       context: .
       dockerfile: upload-service/Dockerfile
     user: "1000:1000"
-    ports:
-      - "8095:8090"
+    #ports:
+    #  - "8095:8090"
     environment:
       UPLOAD_LISTEN: ":8090"
       UPLOAD_ORIGINALS_DIR: /app/public/storage/originals
       UPLOAD_MAX_BYTES: "1073741824"
       # Origin страницы приложения (upload.php и т.д.).
-      UPLOAD_CORS_ALLOW_ORIGIN: http://sl-2.dermanov.ru:6969
+      UPLOAD_CORS_ALLOW_ORIGIN: https://videohub.dermanov.ru
     volumes:
       - .:/app
     restart: unless-stopped
     networks:
       - internal
+      - server-overlay
 
   worker:
     build:
@@ -102,7 +108,7 @@ services:
       MYSQL_USER: video_app
       MYSQL_PASSWORD: video_app_password
     volumes:
-      - mysql_data:/var/lib/mysql
+      - ../docker/mysql:/var/lib/mysql
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h localhost -u video_app -pvideo_app_password --silent"]
       interval: 10s
@@ -112,9 +118,6 @@ services:
     networks:
       - internal
 
-volumes:
-  app_vendor:
-  mysql_data:
 
 networks:
   internal:

@@ -23,7 +23,6 @@
     <nav class="nav">
       <RouterLink class="button" to="/">Лента</RouterLink>
       <RouterLink class="button" to="/upload">Загрузить</RouterLink>
-      <RouterLink class="button" to="/admin">Админ</RouterLink>
     </nav>
     <RouterView />
   </div>
