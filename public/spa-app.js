@@ -101,6 +101,112 @@
     return { video_id: data.video_id, watch_url: data.watch_url };
   }
 
+  function parseM3uLines(text) {
+    return text
+      .split(/\r?\n/g)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0);
+  }
+
+  function parseMasterVariantUris(lines) {
+    const uris = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].startsWith('#EXT-X-STREAM-INF')) {
+        const next = lines[i + 1];
+        if (next && !next.startsWith('#')) uris.push(next);
+      }
+    }
+    return uris;
+  }
+
+  async function fetchPlaylistText(url) {
+    const r = await fetch(url, { headers: { Accept: 'application/vnd.apple.mpegurl,*/*' }, cache: 'no-cache' });
+    if (!r.ok) throw new Error('playlist HTTP ' + r.status);
+    return await r.text();
+  }
+
+  async function resolveMediaPlaylistUrl(initialPlaylistUrl) {
+    const text = await fetchPlaylistText(initialPlaylistUrl);
+    const lines = parseM3uLines(text);
+    const variantUris = parseMasterVariantUris(lines);
+    if (!variantUris.length) return initialPlaylistUrl;
+    return new URL(variantUris[0], initialPlaylistUrl).toString();
+  }
+
+  async function getSegmentUrls(mediaPlaylistUrl) {
+    const text = await fetchPlaylistText(mediaPlaylistUrl);
+    const lines = parseM3uLines(text);
+    const segs = lines.filter((l) => !l.startsWith('#'));
+    return segs.map((u) => new URL(u, mediaPlaylistUrl).toString());
+  }
+
+  async function drainBody(r) {
+    if (!r.body) {
+      await r.arrayBuffer();
+      return;
+    }
+    const reader = r.body.getReader();
+    try {
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+      }
+    } finally {
+      try {
+        reader.releaseLock();
+      } catch (_e) {}
+    }
+  }
+
+  async function mapLimit(items, limit, fn) {
+    const queue = items.slice();
+    let idx = 0;
+    const workers = Array.from({ length: Math.max(1, limit) }, async () => {
+      while (queue.length) {
+        const item = queue.shift();
+        const myIdx = idx++;
+        await fn(item, myIdx);
+      }
+    });
+    await Promise.all(workers);
+  }
+
+  async function prefetchHlsVod(playlistUrl, opts) {
+    const concurrency = Math.max(1, Math.min(8, (opts && opts.concurrency) || 4));
+    const controller = (opts && opts.controller) || null;
+    const absolutePlaylistUrl = new URL(playlistUrl, location.href).toString();
+    const playlist = await resolveMediaPlaylistUrl(absolutePlaylistUrl);
+    const segmentUrls = await getSegmentUrls(playlist);
+    let doneSegments = 0;
+    let failedSegments = 0;
+    let doneBytes = 0;
+    let totalBytes = null;
+    if (opts && opts.onProgress) {
+      opts.onProgress({ totalSegments: segmentUrls.length, doneSegments, doneBytes, totalBytes });
+    }
+    await mapLimit(segmentUrls, concurrency, async (u) => {
+      if (controller && controller.signal && controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+      try {
+        const r = await fetch(u, {
+          cache: 'force-cache',
+          signal: controller ? controller.signal : undefined,
+        });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const cl = r.headers.get('content-length');
+        if (cl) doneBytes += Number(cl) || 0;
+        await drainBody(r);
+        doneSegments += 1;
+      } catch (e) {
+        failedSegments += 1;
+      } finally {
+        if (opts && opts.onProgress) {
+          opts.onProgress({ totalSegments: segmentUrls.length, doneSegments, doneBytes, totalBytes, lastUrl: u });
+        }
+      }
+    });
+    return { playlistUrl: playlist, segmentUrls, doneSegments, failedSegments, doneBytes, totalBytes };
+  }
+
   /** Кэш ленты: без этого каждый переход снова тянет все видео и категории с сервера. */
   const FEED_CACHE_MS = 30000;
   const feedCache = {
@@ -269,7 +375,7 @@
       '<div v-else-if="loading" class="muted">Загрузка…</div><template v-else>' +
       '<div class="feed-layout"><aside class="category-sidebar"><p class="eyebrow">Категории</p><div class="category-menu">' +
       '<RouterLink class="category-link" to="/" exact-active-class="active"><span>Все видео</span><strong>{{ totalVideos }}</strong></RouterLink>' +
-      '<RouterLink v-for="c in categories" :key="c.id" class="category-link" :to="\'/category/\' + c.slug" active-class="active"><span>{{ c.name }}</span><strong>{{ c.videos_count }}</strong></RouterLink>' +
+      '<RouterLink v-for="c in categories.filter((c) => c.videos_count > 0)" :key="c.id" class="category-link" :to="\'/category/\' + c.slug" active-class="active"><span>{{ c.name }}</span><strong>{{ c.videos_count }}</strong></RouterLink>' +
       '</div></aside><div><div v-if="!videos.length" class="card empty-state"><h3>Пока нет загруженных видео</h3><p class="muted">Добавьте первый MP4-файл, и он появится в этой ленте после постановки в очередь.</p><RouterLink class="button" to="/upload">Загрузить видео</RouterLink></div>' +
       '<div v-else class="video-list social-feed"><FeedCard v-for="v in videos" :key="v.id" :video="v" /></div></div></div></template></section>',
   };
@@ -318,7 +424,7 @@
       '<div class="section-heading"><div><p class="eyebrow">Категория</p><h2>{{ categoryName }}</h2></div><RouterLink class="button" to="/">Все</RouterLink></div>' +
       '<div class="feed-layout"><aside class="category-sidebar"><p class="eyebrow">Категории</p><div class="category-menu">' +
       '<RouterLink class="category-link" to="/" exact-active-class="active"><span>Все видео</span><strong>{{ totalVideos }}</strong></RouterLink>' +
-      '<RouterLink v-for="c in categories" :key="c.id" class="category-link" :to="\'/category/\' + c.slug" active-class="active"><span>{{ c.name }}</span><strong>{{ c.videos_count }}</strong></RouterLink>' +
+      '<RouterLink v-for="c in categories.filter((c) => c.videos_count > 0)" :key="c.id" class="category-link" :to="\'/category/\' + c.slug" active-class="active"><span>{{ c.name }}</span><strong>{{ c.videos_count }}</strong></RouterLink>' +
       '</div></aside><div><div v-if="!videos.length" class="card empty-state"><p class="muted">Пусто.</p><RouterLink class="button" to="/upload">Загрузить</RouterLink></div>' +
       '<div v-else class="video-list social-feed"><FeedCard v-for="v in videos" :key="v.id" :video="v" /></div></div></div></template></section>',
   };
@@ -451,10 +557,29 @@
       let pollTimer = null;
       let hls = null;
       let recorded = false;
+      const prefetchBusy = ref(false);
+      const prefetchDone = ref(false);
+      const prefetchProgress = ref(null);
+      const prefetchError = ref('');
+      let prefetchController = null;
       const playlistSrc = computed(() => {
         const d = detail.value;
         if (!d || !d.hls_playlist_path) return '';
         return storageUrl(d.hls_playlist_path);
+      });
+      const prefetchPercent = computed(() => {
+        const p = prefetchProgress.value;
+        if (!p || p.totalSegments <= 0) return 0;
+        return Math.max(0, Math.min(100, Math.round(p.doneSegments / p.totalSegments * 100)));
+      });
+      const prefetchHint = computed(() => {
+        if (prefetchError.value) return prefetchError.value;
+        if (prefetchDone.value)
+          return 'Чанки скачаны (best-effort). Не обновляйте страницу — тогда воспроизведение часто продолжится оффлайн.';
+        const p = prefetchProgress.value;
+        if (!prefetchBusy.value || !p) return '';
+        const mb = (n) => (n / (1024 * 1024)).toFixed(1) + ' МиБ';
+        return 'Скачано: ' + p.doneSegments + '/' + p.totalSegments + ' (получено ' + mb(p.doneBytes) + ').';
       });
       const statusLabel = computed(
         () => (poll.value && poll.value.label) || (detail.value && detail.value.status_label) || '…',
@@ -551,6 +676,41 @@
           })
           .catch(() => {});
       }
+      async function onPrefetchClick() {
+        if (prefetchBusy.value) {
+          if (prefetchController) prefetchController.abort();
+          return;
+        }
+        const src = playlistSrc.value;
+        if (!src) return;
+        prefetchError.value = '';
+        prefetchDone.value = false;
+        prefetchProgress.value = null;
+        prefetchBusy.value = true;
+        prefetchController = new AbortController();
+        try {
+          const res = await prefetchHlsVod(src, {
+            concurrency: 4,
+            controller: prefetchController,
+            onProgress: (p) => {
+              prefetchProgress.value = p;
+            },
+          });
+          if (res.failedSegments > 0) {
+            prefetchError.value =
+              'Скачано с ошибками: ' + res.failedSegments + ' сегм. (часть может не открыться оффлайн).';
+          } else {
+            prefetchDone.value = true;
+          }
+        } catch (e) {
+          const msg = (e && e.message) || String(e);
+          if (String(msg).includes('AbortError')) prefetchError.value = 'Скачивание отменено.';
+          else prefetchError.value = 'Ошибка скачивания чанков: ' + msg;
+        } finally {
+          prefetchBusy.value = false;
+          prefetchController = null;
+        }
+      }
       watch(
         [playlistSrc, () => detail.value && detail.value.is_ready],
         async () => {
@@ -594,6 +754,7 @@
       onBeforeUnmount(() => {
         stopPoll();
         destroyHls();
+        if (prefetchController) prefetchController.abort();
       });
       function formatEtaRounded(seconds) {
         if (!Number.isFinite(seconds) || seconds <= 0) return null;
@@ -673,6 +834,11 @@
         playerMessage,
         ffmpegLog,
         ffmpegLogShown,
+        prefetchBusy,
+        prefetchDone,
+        prefetchPercent,
+        prefetchHint,
+        onPrefetchClick,
         storageUrl,
       };
     },
@@ -691,7 +857,10 @@
       '<div v-if="detail.is_ready && playlistSrc" class="watch-player-card"><video ref="videoRef" id="player" controls playsinline preload="metadata" class="watch-video" @play="onPlay" /></div>' +
       '<div class="watch-actions"><div class="watch-action"><span class="watch-action-icon">👁</span><span>Просмотры</span>' +
       '<strong id="views-count">{{ viewsCount != null ? viewsCount : detail.views_count }}</strong></div>' +
+      '<button v-if="detail.is_ready && playlistSrc" type="button" class="watch-action" :disabled="prefetchBusy" @click="onPrefetchClick">' +
+      '<span class="watch-action-icon">⬇</span><span>{{ prefetchBusy ? \'Скачивание\' : \'Чанки\' }}</span><strong>{{ prefetchBusy ? (prefetchPercent + \'%\') : (prefetchDone ? \'Готово\' : \'Скачать все\') }}</strong></button>' +
       '<a v-if="detail.original_path" class="watch-action" :href="storageUrl(detail.original_path)" :download="detail.original_filename"><span class="watch-action-icon">↓</span><span>Оригинал</span><strong>Скачать</strong></a></div>' +
+      '<p v-if="prefetchHint" id="prefetch-hint" class="muted">{{ prefetchHint }}</p>' +
       '<p class="watch-detail-stats muted">Оригинал: {{ detail.original_size_label || \"—\" }}<br>Обработка: {{ detail.processing_duration_label || \"—\" }}<br>Сегментов HLS: {{ detail.hls_segment_count_label || \"—\" }}</p>' +
       '<details v-if="ffmpegLogShown" open><summary>FFmpeg log</summary><pre class="feed-log">{{ ffmpegLog }}</pre></details>' +
       '<p v-if="playerMessage" id="player-message" class="muted">{{ playerMessage }}</p>' +
@@ -860,8 +1029,7 @@
       '</div>' +
       '<header class="hero social-hero"><div><h1>VideoHub</h1><p class="muted">Загружайте видео, следите за обработкой и смотрите готовые HLS-ролики в формате социальной ленты.</p></div>' +
       '<div style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:center"><RouterLink class="button" to="/upload">Загрузить видео</RouterLink></div></header>' +
-      '<nav class="nav"><RouterLink class="button" to="/" active-class="primary-action">Лента</RouterLink>' +
-      '<RouterLink class="button" to="/upload" active-class="primary-action">Загрузить</RouterLink>' +
+      '<nav class="nav"><RouterLink class="button primary-action" to="/">Лента</RouterLink>' +
       '</nav><RouterView /></div>',
   };
 

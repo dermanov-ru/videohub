@@ -48,6 +48,21 @@
             <span>Просмотры</span>
             <strong id="views-count">{{ viewsCount ?? detail.views_count }}</strong>
           </div>
+          <button
+            v-if="detail.is_ready && playlistSrc"
+            type="button"
+            class="watch-action"
+            :disabled="prefetchBusy"
+            @click="onPrefetchClick"
+          >
+            <span class="watch-action-icon" aria-hidden="true">⬇</span>
+            <span>{{ prefetchBusy ? 'Скачивание' : 'Чанки' }}</span>
+            <strong>
+              <template v-if="prefetchBusy">{{ prefetchPercent }}%</template>
+              <template v-else-if="prefetchDone">Готово</template>
+              <template v-else>Скачать все</template>
+            </strong>
+          </button>
           <a
             v-if="detail.original_path"
             class="watch-action"
@@ -59,6 +74,7 @@
             <strong>Скачать</strong>
           </a>
         </div>
+        <p v-if="prefetchHint" class="muted" id="prefetch-hint">{{ prefetchHint }}</p>
 
         <p class="watch-detail-stats muted">
           Оригинал: {{ detail.original_size_label ?? '—' }}<br />
@@ -92,6 +108,7 @@ import Hls from 'hls.js';
 import type { DetailVideo, FeedVideo, VideoStatusJson } from '@/types';
 import { getVideo, getVideos, storageUrl } from '@/lib/api';
 import { getViewerKey } from '@/lib/viewer';
+import { prefetchHlsVod, type HlsPrefetchProgress } from '@/lib/hlsPrefetch';
 import FeedCard from '@/components/FeedCard.vue';
 
 const props = defineProps<{ id: string }>();
@@ -105,11 +122,34 @@ const playerMessage = ref('');
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let hls: Hls | null = null;
 let recorded = false;
+const prefetchBusy = ref(false);
+const prefetchDone = ref(false);
+const prefetchProgress = ref<HlsPrefetchProgress | null>(null);
+const prefetchError = ref('');
+let prefetchAbort: AbortController | null = null;
 
 const playlistSrc = computed(() => {
   const d = detail.value;
   if (!d?.hls_playlist_path) return '';
   return storageUrl(d.hls_playlist_path);
+});
+
+const prefetchPercent = computed(() => {
+  const p = prefetchProgress.value;
+  if (!p || p.totalSegments <= 0) return 0;
+  return Math.max(0, Math.min(100, Math.round((p.doneSegments / p.totalSegments) * 100)));
+});
+
+const prefetchHint = computed(() => {
+  if (prefetchError.value) return prefetchError.value;
+  if (prefetchDone.value) return 'Чанки скачаны (best-effort). Не обновляйте страницу — тогда воспроизведение часто продолжится оффлайн.';
+  const p = prefetchProgress.value;
+  if (!prefetchBusy.value || !p) return '';
+  const bytes = p.doneBytes;
+  const total = p.totalBytes;
+  const mb = (n: number) => `${(n / (1024 * 1024)).toFixed(1)} МиБ`;
+  const tail = total && total > 0 ? `, ~${mb(total)}` : '';
+  return `Скачано: ${p.doneSegments}/${p.totalSegments}${tail} (получено ${mb(bytes)}).`;
 });
 
 const statusLabel = computed(() => poll.value?.label ?? detail.value?.status_label ?? '…');
@@ -205,6 +245,44 @@ function onPlay() {
       if (typeof j.views_count === 'number') viewsCount.value = j.views_count;
     })
     .catch(() => {});
+}
+
+async function onPrefetchClick() {
+  if (prefetchBusy.value) {
+    prefetchAbort?.abort();
+    return;
+  }
+  const src = playlistSrc.value;
+  if (!src) return;
+  prefetchError.value = '';
+  prefetchDone.value = false;
+  prefetchProgress.value = null;
+  prefetchBusy.value = true;
+  prefetchAbort = new AbortController();
+  try {
+    const res = await prefetchHlsVod(src, {
+      concurrency: 4,
+      signal: prefetchAbort.signal,
+      onProgress: (p) => {
+        prefetchProgress.value = p;
+      },
+    });
+    if (res.failedSegments > 0) {
+      prefetchError.value = `Скачано с ошибками: ${res.failedSegments} сегм. (часть может не открыться оффлайн).`;
+    } else {
+      prefetchDone.value = true;
+    }
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (msg.includes('AbortError')) {
+      prefetchError.value = 'Скачивание отменено.';
+    } else {
+      prefetchError.value = `Ошибка скачивания чанков: ${msg}`;
+    }
+  } finally {
+    prefetchBusy.value = false;
+    prefetchAbort = null;
+  }
 }
 
 function formatEtaRounded(seconds: number): string | null {
@@ -317,6 +395,7 @@ watch(
 onBeforeUnmount(() => {
   stopPoll();
   destroyHls();
+  prefetchAbort?.abort();
 });
 </script>
 

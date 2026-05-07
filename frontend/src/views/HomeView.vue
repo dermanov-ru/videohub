@@ -14,7 +14,7 @@
               <strong>{{ totalVideos }}</strong>
             </RouterLink>
             <RouterLink
-              v-for="c in categories"
+              v-for="c in visibleCategories"
               :key="c.id"
               class="category-link"
               :to="`/category/${c.slug}`"
@@ -52,6 +52,7 @@ const loading = ref(true);
 const error = ref('');
 
 const totalVideos = computed(() => categories.value.reduce((s, c) => s + c.videos_count, 0));
+const visibleCategories = computed(() => categories.value.filter((c) => c.videos_count > 0));
 
 onMounted(async () => {
   try {

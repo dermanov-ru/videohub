@@ -21,8 +21,7 @@
       </div>
     </header>
     <nav class="nav">
-      <RouterLink class="button" to="/">Лента</RouterLink>
-      <RouterLink class="button" to="/upload">Загрузить</RouterLink>
+      <RouterLink class="button primary-action" to="/">Лента</RouterLink>
     </nav>
     <RouterView />
   </div>

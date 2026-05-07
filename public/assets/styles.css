@@ -658,8 +658,9 @@ select {
 }
 
 .primary-action {
+    background: var(--accent);
+    color: #082f49;
     border-color: rgb(56 189 248 / 42%);
-    background: linear-gradient(135deg, rgb(56 189 248 / 22%), rgb(244 114 182 / 18%));
 }
 
 .feed-log {
