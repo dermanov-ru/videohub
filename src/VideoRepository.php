@@ -261,13 +261,19 @@ final class VideoRepository
 
     private function videoSelectSql(): string
     {
+        /** Один проход по views через GROUP BY вместо COUNT(*) на каждую строку видео — иначе список лагается при росте таблицы просмотров. */
         return 'SELECT
             v.*,
             c.name AS category_name,
             c.slug AS category_slug,
-            (SELECT COUNT(*) FROM views vw WHERE vw.video_id = v.id) AS views_count
+            COALESCE(vcnt.cnt, 0) AS views_count
         FROM videos v
-        LEFT JOIN categories c ON c.id = v.category_id';
+        LEFT JOIN categories c ON c.id = v.category_id
+        LEFT JOIN (
+            SELECT video_id, COUNT(*) AS cnt
+            FROM views
+            GROUP BY video_id
+        ) vcnt ON vcnt.video_id = v.id';
     }
 
     private function normalizeChangeValue(string $field, mixed $value): mixed

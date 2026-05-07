@@ -82,7 +82,7 @@ final readonly class Video
 
     public function watchUrl(): string
     {
-        return 'watch.php?id=' . urlencode($this->id);
+        return '/watch/' . rawurlencode($this->id);
     }
 
     public function clampedProgress(): int

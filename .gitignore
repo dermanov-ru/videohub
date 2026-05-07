@@ -1,8 +1,10 @@
 /public/storage/originals/*
 /public/storage/hls/*
+/public/storage/previews/*
 /public/storage/thumbnails/*
 !/public/storage/originals/.gitkeep
 !/public/storage/hls/.gitkeep
+!/public/storage/previews/.gitkeep
 !/public/storage/thumbnails/.gitkeep
 /vendor/
 /.phpunit.cache/

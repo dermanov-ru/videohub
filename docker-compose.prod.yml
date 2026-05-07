@@ -3,7 +3,6 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    user: "1000:1000"
     depends_on:
       rabbitmq:
         condition: service_healthy

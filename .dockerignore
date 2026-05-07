@@ -1,6 +1,7 @@
 .git
 .gitignore
 vendor
+frontend/node_modules
 public/storage/originals/*
 public/storage/hls/*
 public/storage/thumbnails/*

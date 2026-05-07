@@ -8,8 +8,9 @@ header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 
 ensure_app_directories();
 
-$isAjax = strcasecmp((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? ''), 'XMLHttpRequest') === 0;
 $acceptJson = str_contains((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json');
+$contentType = (string) ($_SERVER['CONTENT_TYPE'] ?? '');
+$isJsonBody = str_contains($contentType, 'application/json');
 
 /**
  * @param array<string, mixed> $payload
@@ -22,10 +23,10 @@ function upload_register_json(int $statusCode, array $payload): never
     exit;
 }
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !$isAjax || !$acceptJson) {
-    http_response_code($isAjax ? 415 : 405);
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' || (!$acceptJson && !$isJsonBody)) {
+    http_response_code(415);
     header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => false, 'errors' => ['Метод не поддерживается.']], JSON_UNESCAPED_UNICODE);
+    echo json_encode(['ok' => false, 'errors' => ['Ожидается POST с JSON (Accept или Content-Type: application/json).']], JSON_UNESCAPED_UNICODE);
     exit;
 }
 
@@ -59,7 +60,6 @@ $result = VideoUploadRegistration::enqueueFromStoredOriginal(
 
 if ($result->ok) {
     $watchUrl = $result->watchUrl ?? '';
-    header('Location: ' . $watchUrl);
     upload_register_json(200, [
         'ok' => true,
         'video_id' => $result->videoId,

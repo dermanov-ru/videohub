@@ -73,7 +73,7 @@ final class VideoUploadRegistration
 
         $existing = $repository->find($uploadId);
         if ($existing !== null) {
-            $watchUrl = 'watch.php?id=' . urlencode($uploadId);
+            $watchUrl = '/watch/' . rawurlencode($uploadId);
 
             return new VideoEnqueueResult(true, [], $uploadId, $watchUrl, duplicate: true);
         }
@@ -116,7 +116,7 @@ final class VideoUploadRegistration
         } catch (\PDOException $e) {
             $code = (string) $e->getCode();
             if ($code === '23000' || str_contains($e->getMessage(), 'Duplicate')) {
-                $watchUrl = 'watch.php?id=' . urlencode($uploadId);
+                $watchUrl = '/watch/' . rawurlencode($uploadId);
 
                 return new VideoEnqueueResult(true, [], $uploadId, $watchUrl, duplicate: true);
             }
@@ -134,10 +134,10 @@ final class VideoUploadRegistration
                 'processed_at' => gmdate(DATE_ATOM),
             ]);
 
-            return new VideoEnqueueResult(false, [$errorMessage], $uploadId, 'watch.php?id=' . urlencode($uploadId));
+            return new VideoEnqueueResult(false, [$errorMessage], $uploadId, '/watch/' . rawurlencode($uploadId));
         }
 
-        $watchUrl = 'watch.php?id=' . urlencode($uploadId);
+        $watchUrl = '/watch/' . rawurlencode($uploadId);
 
         return new VideoEnqueueResult(true, [], $uploadId, $watchUrl);
     }

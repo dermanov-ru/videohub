@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    user: "1000:1000"
+    # nginx + php-fpm (параллельные запросы). user: 1000:1000 оставляет только php -S в одном потоке — SPA тормозит.
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -39,7 +39,7 @@ services:
       UPLOAD_LISTEN: ":8090"
       UPLOAD_ORIGINALS_DIR: /app/public/storage/originals
       UPLOAD_MAX_BYTES: "1073741824"
-      UPLOAD_CORS_ALLOW_ORIGIN: http://localhost:8080
+      UPLOAD_CORS_ALLOW_ORIGIN: '*'
     volumes:
       - .:/app
     restart: unless-stopped

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Reject commit messages that advertise Cursor as co-author (local IDE metadata).
+if grep -qiE '^Co-authored-by:.*cursor' "$1" 2>/dev/null; then
+    echo "commit-msg: remove Cursor co-author trailer from the message (Co-authored-by: Cursor ...)." >&2
+    exit 1
+fi
