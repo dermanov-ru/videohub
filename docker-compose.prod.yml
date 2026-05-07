@@ -21,6 +21,8 @@ services:
       MYSQL_PASSWORD: video_app_password
       # Браузер ходит на upload-service с хоста пользователя (тот же хост, порт 8095).
       UPLOAD_SERVICE_PUBLIC_URL: http://sl-2.dermanov.ru:8095
+      CDN_ENABLED: "0"
+      CDN_PUBLIC_URL: https://videohub-cdn.dermanov.ru
     ports:
       - "6969:8000"
     volumes:
@@ -113,7 +115,6 @@ services:
 volumes:
   app_vendor:
   mysql_data:
-
 
 networks:
   internal:

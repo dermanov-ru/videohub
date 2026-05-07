@@ -36,6 +36,8 @@ $repository = app_repository();
 if ($method === 'GET' && $path === '/config') {
     api_json_response(200, [
         'upload_service_public_url' => app_config()->uploadServicePublicUrl,
+        'cdn_enabled' => app_config()->cdnEnabled,
+        'cdn_public_url' => app_config()->cdnPublicUrl,
         'upload_max_bytes' => UploadLimits::MAX_BYTES,
         'upload_max_label' => UploadLimits::LABEL,
         'video_accept' => VideoContainerRules::htmlAcceptAttribute(),

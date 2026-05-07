@@ -3,6 +3,8 @@ import type { AppConfig, Category, DetailVideo, FeedVideo } from '@/types';
 const FEED_TTL_MS = 30_000;
 const CONFIG_TTL_MS = 60_000;
 
+const CDN_PREFIXES = ['/storage/hls/', '/storage/thumbnails/', '/storage/previews/'] as const;
+
 let categoriesPayload: { at: number; data: Category[] } | null = null;
 let categoriesInFlight: Promise<Category[]> | null = null;
 
@@ -111,5 +113,12 @@ export async function getVideo(id: string): Promise<DetailVideo> {
 export function storageUrl(path: string | null | undefined): string {
   if (!path) return '';
   if (path.startsWith('http')) return path;
-  return path.startsWith('/') ? path : `/${path}`;
+
+  const normalized = path.startsWith('/') ? path : `/${path}`;
+  const cfg = configPayload?.data;
+  if (!cfg?.cdn_enabled || !cfg.cdn_public_url) return normalized;
+
+  if (!CDN_PREFIXES.some((p) => normalized.startsWith(p))) return normalized;
+
+  return `${cfg.cdn_public_url}${normalized}`;
 }

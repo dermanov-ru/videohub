@@ -72,6 +72,20 @@ docker compose logs -f worker
 docker compose down
 ```
 
+### Очистка БД и файлов (dev)
+
+Скрипт `bin/clean.sh` умеет полностью пересоздать базу MySQL и/или очистить файлы в `public/storage/*`:
+
+```bash
+bin/clean.sh --all
+```
+
+Если нужно без интерактивного подтверждения:
+
+```bash
+bin/clean.sh --all --yes
+```
+
 Пересборка после изменения Dockerfile или зависимостей:
 
 ```bash
@@ -87,6 +101,20 @@ docker compose exec app php bin/migrate.php
 | `UPLOAD_CORS_ALLOW_ORIGIN` | **upload-service** | Значение заголовка `Access-Control-Allow-Origin` для запросов с сайта. Должен **точно совпадать** с origin страницы приложения (схема + хост + порт). Пример dev: `http://localhost:8080`. |
 | `UPLOAD_MAX_BYTES` | **upload-service** | Максимальный размер одной загрузки (байты). Согласуйте с `UploadLimits::MAX_BYTES` в PHP (по умолчанию 1 ГиБ: `1073741824`). |
 | `UPLOAD_ORIGINALS_DIR` | **upload-service** | Каталог оригиналов внутри контейнера (в Compose: `/app/public/storage/originals`, общий том с `app` и `worker`). |
+
+### Переменные окружения (CDN для медиа)
+
+CDN применяется **только** к `storage/hls/*` (playlist+segments), `storage/thumbnails/*` (постер) и `storage/previews/*` (hover-preview). Оригиналы (`storage/originals/*`) остаются на домене приложения.
+
+- `CDN_ENABLED` (в **app**): `1` чтобы включить CDN, `0` чтобы выключить.
+- `CDN_PUBLIC_URL` (в **app**): публичный base URL CDN без завершающего `/`. Пример: `https://videohub-cdn.dermanov.ru`
+
+Пример для Docker Compose:
+
+```bash
+CDN_ENABLED=1
+CDN_PUBLIC_URL=https://videohub-cdn.dermanov.ru
+```
 
 В **docker-compose.prod.yml** заданы примеры для боевого хоста (`UPLOAD_SERVICE_PUBLIC_URL` / `UPLOAD_CORS_ALLOW_ORIGIN` под ваш домен и порты). При смене домена или HTTPS обновите оба значения.
 

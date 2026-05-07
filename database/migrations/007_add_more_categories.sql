@@ -1,0 +1,27 @@
+INSERT INTO categories (name, slug, created_at, updated_at) VALUES
+    ('Биография', 'biography', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+    ('Боевики', 'action', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+    ('Военные', 'war', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+    ('Детективы', 'detective', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+    ('Документальные', 'documentary', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+    ('Драмы', 'drama', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+    ('Исторические', 'history', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+    ('Комедии', 'comedy', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+    ('Короткометражные', 'short', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+    ('Криминал', 'crime', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+    ('Мелодрамы', 'melodrama', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+    ('Мистика', 'mystery', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+    ('Молодежные', 'youth', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+    ('Музыкальные', 'musical', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+    ('Мультфильмы', 'cartoons', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+    ('Приключения', 'adventure', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+    ('Развивающие', 'developing', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+    ('Семейные', 'family', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+    ('Триллеры', 'thriller', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+    ('Ужасы', 'horror', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+    ('Фантастика', 'sci-fi', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+    ('Фэнтези', 'fantasy', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+    ('Шоу', 'show', UTC_TIMESTAMP(), UTC_TIMESTAMP())
+ON DUPLICATE KEY UPDATE
+    name = VALUES(name),
+    updated_at = VALUES(updated_at);

@@ -21,6 +21,8 @@ services:
       MYSQL_USER: video_app
       MYSQL_PASSWORD: video_app_password
       UPLOAD_SERVICE_PUBLIC_URL: http://localhost:8095
+      CDN_ENABLED: "0"
+      CDN_PUBLIC_URL: https://videohub-cdn.dermanov.ru
     ports:
       - "8080:8000"
     volumes:

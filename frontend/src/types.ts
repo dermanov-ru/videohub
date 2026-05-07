@@ -1,5 +1,7 @@
 export interface AppConfig {
   upload_service_public_url: string;
+  cdn_enabled: boolean;
+  cdn_public_url: string | null;
   upload_max_bytes: number;
   upload_max_label: string;
   video_accept: string;

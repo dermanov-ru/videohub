@@ -18,6 +18,8 @@ final readonly class AppConfig
         public float $rabbitConnectionTimeout,
         public float $rabbitReadWriteTimeout,
         public ?string $uploadServicePublicUrl,
+        public bool $cdnEnabled,
+        public ?string $cdnPublicUrl,
     ) {
     }
 
@@ -27,6 +29,12 @@ final readonly class AppConfig
         $uploadUrl = ($uploadRaw === false || trim((string) $uploadRaw) === '')
             ? null
             : rtrim(trim((string) $uploadRaw), '/');
+
+        $cdnEnabled = self::envBool('CDN_ENABLED', false);
+        $cdnRaw = getenv('CDN_PUBLIC_URL');
+        $cdnUrl = ($cdnRaw === false || trim((string) $cdnRaw) === '')
+            ? null
+            : rtrim(trim((string) $cdnRaw), '/');
 
         return new self(
             mysqlHost: (string) (getenv('MYSQL_HOST') ?: 'mysql'),
@@ -42,6 +50,8 @@ final readonly class AppConfig
             rabbitConnectionTimeout: self::envFloat('RABBITMQ_CONNECTION_TIMEOUT', 3.0),
             rabbitReadWriteTimeout: self::envFloat('RABBITMQ_READ_WRITE_TIMEOUT', 3.0),
             uploadServicePublicUrl: $uploadUrl,
+            cdnEnabled: $cdnEnabled,
+            cdnPublicUrl: $cdnUrl,
         );
     }
 
@@ -55,5 +65,20 @@ final readonly class AppConfig
         $floatValue = (float) $value;
 
         return $floatValue > 0 ? $floatValue : $default;
+    }
+
+    private static function envBool(string $name, bool $default): bool
+    {
+        $value = getenv($name);
+        if ($value === false) {
+            return $default;
+        }
+
+        $v = strtolower(trim((string) $value));
+        if ($v === '') {
+            return $default;
+        }
+
+        return in_array($v, ['1', 'true', 'yes', 'on'], true);
     }
 }
