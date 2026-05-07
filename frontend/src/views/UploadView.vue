@@ -3,35 +3,39 @@
     <div class="upload-layout">
       <div class="upload-showcase">
         <div>
-          <p class="eyebrow">Загрузка</p>
-          <h1>Отправьте исходник — очередь и worker сделают HLS</h1>
+          <p class="eyebrow">Async video pipeline</p>
+          <h1>Загрузить видео</h1>
           <p class="muted">
-            Сначала файл попадает в upload-service (чанки), затем регистрируется в каталоге. Если сервис недоступен,
-            можно отправить файл напрямую в PHP (лимит {{ config?.upload_max_label ?? '…' }}).
+            Видео попадёт в RabbitMQ, worker создаст HLS и thumbnail, а статус обработки будет обновляться автоматически.
           </p>
         </div>
         <div class="pipeline-card">
           <div>
             <span>1</span>
-            <strong>Чанки → originals</strong>
-            <p>PUT с Content-Range на upload-service</p>
+            <strong>Upload</strong>
+            <p>Файл сохраняется на сервер</p>
           </div>
           <div>
             <span>2</span>
-            <strong>Регистрация</strong>
-            <p>upload_register.php создаёт запись и ставит в очередь</p>
+            <strong>Queue</strong>
+            <p>Job уходит в RabbitMQ</p>
           </div>
           <div>
             <span>3</span>
-            <strong>Транскодинг</strong>
-            <p>Worker пишет HLS и превью</p>
+            <strong>Worker</strong>
+            <p>FFmpeg генерирует HLS и preview</p>
           </div>
         </div>
       </div>
       <div class="upload-card">
         <div class="upload-card-header">
-          <p class="eyebrow">Форма</p>
-          <h2>Параметры ролика</h2>
+          <p class="eyebrow">Новый ролик</p>
+          <h2>Добавить в ленту</h2>
+          <p class="muted">Поддерживаются популярные видеоформаты до {{ config?.upload_max_label ?? '…' }}.</p>
+          <p v-if="!config?.upload_service_public_url" class="muted">
+            Чанковая загрузка через отдельный сервис отключена (не задан <code>UPLOAD_SERVICE_PUBLIC_URL</code>).
+            Используется загрузка через PHP.
+          </p>
         </div>
         <div v-if="configError" class="alert error">
           <p>{{ configError }}</p>
@@ -52,14 +56,21 @@
             </select>
           </label>
           <label class="file-drop">
-            Файл
+            <span class="file-drop-icon">Видео</span>
+            <strong id="file-drop-title">Выберите видео или перетащите файл</strong>
+            <span id="file-drop-name">
+              <template v-if="file">{{ file.name }} — {{ (file.size / (1024 * 1024)).toFixed(2) }} МиБ</template>
+              <template v-else>Файл ещё не выбран</template>
+            </span>
             <input ref="fileRef" type="file" :accept="config?.video_accept || 'video/*'" required @change="onFile" />
-            <span v-if="file">{{ file.name }} — {{ (file.size / (1024 * 1024)).toFixed(2) }} МиБ</span>
-            <span v-else class="muted">Выберите видеофайл</span>
           </label>
-          <div v-if="progress > 0 && progress < 100" class="processing-progress">
+          <div v-if="busy || (progress > 0 && progress <= 100)" class="upload-progress">
+            <div class="upload-progress-header">
+              <span>{{ busy ? 'Загрузка…' : 'Готово' }}</span>
+              <strong>{{ progress }}%</strong>
+            </div>
             <progress :value="progress" max="100" />
-            <span class="muted">{{ progress }}%</span>
+            <p class="muted">Не закрывайте страницу до завершения загрузки файла.</p>
           </div>
           <div style="display: flex; flex-wrap: wrap; gap: 12px">
             <button type="submit" :disabled="busy">

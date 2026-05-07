@@ -1090,3 +1090,7 @@ pre {
     border-radius: 4px;
     background: rgb(0 0 0 / 28%);
 }
+
+.admin-table {
+    font-size: 13px;
+}

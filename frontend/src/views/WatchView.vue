@@ -5,48 +5,74 @@
     </div>
     <div v-else-if="!detail" class="muted">Загрузка…</div>
     <template v-else>
-      <div class="hero watch-hero">
-        <div>
-          <RouterLink class="category-pill" :to="`/category/${detail.category_slug}`">{{
-            detail.category_name
-          }}</RouterLink>
-          <h1>{{ detail.title }}</h1>
-          <p class="muted">{{ detail.original_filename }}</p>
-        </div>
-      </div>
+      <RouterLink class="category-pill" :to="`/category/${detail.category_slug}`">{{ detail.category_name }}</RouterLink>
+      <section class="card">
+        <h1 class="watch-title">{{ detail.title }}</h1>
 
-      <div class="watch-layout">
-        <div class="watch-player-card">
-          <div v-if="detail.is_ready && playlistSrc" class="watch-player-shell">
-            <video
-              ref="videoRef"
-              controls
-              playsinline
-              preload="metadata"
-              class="watch-video"
-              @play="onPlay"
-            />
-          </div>
-          <div v-else class="watch-status-card">
-            <span class="poster-label">{{ statusLabel }}</span>
-            <p class="processing-eta">{{ statusHint }}</p>
-            <div class="processing-progress">
-              <progress :value="poll?.progress_percent ?? detail.progress_percent" max="100" />
-            </div>
-            <p v-if="detail.status === 'failed' && detail.ffmpeg_log" class="feed-log">{{ detail.ffmpeg_log }}</p>
-          </div>
-          <div v-if="detail.is_ready" class="watch-player-message muted">
-            Просмотров: {{ viewsCount ?? detail.views_count }}
-          </div>
+        <div v-if="!detail.is_ready" class="alert warning status-panel">
+          <span>Видео сейчас имеет статус: <strong>{{ statusLabel }}</strong>.</span>
+          <span class="muted">Страница обновится автоматически, когда HLS будет готов.</span>
         </div>
-        <aside class="watch-info-card">
-          <h2>Сведения</h2>
-          <p class="muted">Статус: {{ statusLabel }}</p>
-          <p v-if="detail.duration_compact_label" class="muted">Длительность: {{ detail.duration_compact_label }}</p>
-          <p v-if="detail.original_size_label" class="muted">Размер исходника: {{ detail.original_size_label }}</p>
-          <RouterLink class="button" to="/">← В ленту</RouterLink>
-        </aside>
-      </div>
+
+        <div v-if="!detail.is_ready" class="processing-progress">
+          <div class="upload-progress-header">
+            <span>Прогресс обработки</span>
+            <strong>{{ poll?.progress_percent ?? detail.progress_percent }}%</strong>
+          </div>
+          <progress :value="poll?.progress_percent ?? detail.progress_percent" max="100" />
+          <p class="muted" id="processing-progress-details">
+            {{
+              poll?.status === 'failed'
+                ? 'Обработка завершилась ошибкой.'
+                : 'Worker обновляет прогресс по мере обработки видео.'
+            }}
+          </p>
+          <p v-if="etaText" class="processing-eta muted" id="processing-eta">{{ etaText }}</p>
+        </div>
+
+        <div v-if="detail.is_ready && playlistSrc" class="watch-player-card">
+          <video
+            ref="videoRef"
+            id="player"
+            controls
+            playsinline
+            preload="metadata"
+            class="watch-video"
+            @play="onPlay"
+          />
+        </div>
+
+        <div class="watch-actions">
+          <div class="watch-action">
+            <span class="watch-action-icon" aria-hidden="true">👁</span>
+            <span>Просмотры</span>
+            <strong id="views-count">{{ viewsCount ?? detail.views_count }}</strong>
+          </div>
+          <a
+            v-if="detail.original_path"
+            class="watch-action"
+            :href="storageUrl(detail.original_path)"
+            :download="detail.original_filename"
+          >
+            <span class="watch-action-icon" aria-hidden="true">↓</span>
+            <span>Оригинал</span>
+            <strong>Скачать</strong>
+          </a>
+        </div>
+
+        <p class="watch-detail-stats muted">
+          Оригинал: {{ detail.original_size_label ?? '—' }}<br />
+          Обработка: {{ detail.processing_duration_label ?? '—' }}<br />
+          Сегментов HLS: {{ detail.hls_segment_count_label ?? '—' }}
+        </p>
+
+        <details v-if="ffmpegLogShown" open>
+          <summary>FFmpeg log</summary>
+          <pre class="feed-log">{{ ffmpegLog }}</pre>
+        </details>
+
+        <p v-if="playerMessage" id="player-message" class="muted">{{ playerMessage }}</p>
+      </section>
 
       <div v-if="related.length" class="feed-section">
         <div class="section-heading">
@@ -75,6 +101,7 @@ const loadError = ref('');
 const poll = ref<VideoStatusJson | null>(null);
 const videoRef = ref<HTMLVideoElement | null>(null);
 const viewsCount = ref<number | null>(null);
+const playerMessage = ref('');
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let hls: Hls | null = null;
 let recorded = false;
@@ -156,10 +183,13 @@ function attachHls() {
     hls = new Hls({ enableWorker: true });
     hls.loadSource(src);
     hls.attachMedia(el);
+    playerMessage.value = 'Используется HLS.js playback.';
   } else if (el.canPlayType('application/vnd.apple.mpegurl')) {
     el.src = src;
+    playerMessage.value = '';
   } else {
     loadError.value = 'HLS не поддерживается в этом браузере.';
+    playerMessage.value = 'Ваш браузер не поддерживает HLS playback.';
   }
 }
 
@@ -176,6 +206,73 @@ function onPlay() {
     })
     .catch(() => {});
 }
+
+function formatEtaRounded(seconds: number): string | null {
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  const s = Math.round(seconds);
+  if (s < 45) return `~${Math.max(5, s)} с`;
+  if (s < 90) return '~1 мин';
+  const minutes = Math.round(s / 60);
+  if (minutes < 60) return `~${minutes} мин`;
+  const h = Math.floor(s / 3600);
+  const restMin = Math.round((s % 3600) / 60);
+  if (restMin === 0) return `~${h} ч`;
+  return `~${h} ч ${restMin} мин`;
+}
+
+function heuristicTotalSeconds(durationSec: number, sizeBytes: number): number {
+  const base = 25 + 0.22 * durationSec;
+  let extra = 0;
+  if (sizeBytes > 500 * 1024 * 1024) extra += 120;
+  else if (sizeBytes > 100 * 1024 * 1024) extra += 40;
+  return Math.max(30, base + extra);
+}
+
+const etaText = computed(() => {
+  const data = poll.value;
+  const st = data?.status ?? detail.value?.status;
+  if (st === 'queued') {
+    return 'В очереди: ориентировочное время появится после старта обработки (зависит от загрузки сервера и длины ролика).';
+  }
+  if (st !== 'processing' || !data) {
+    return '';
+  }
+
+  const p = Number(data.progress_percent);
+  const started = data.processing_started_at ? Date.parse(data.processing_started_at) : Number.NaN;
+  const dur = data.duration_seconds != null ? Number(data.duration_seconds) : null;
+  const sizeBytes = data.original_size_bytes != null ? Number(data.original_size_bytes) : 0;
+
+  let linearEta: number | null = null;
+  if (Number.isFinite(started) && p >= 8) {
+    const elapsedSec = (Date.now() - started) / 1000;
+    if (elapsedSec > 3) {
+      const pEff = Math.max(p, 8);
+      linearEta = (elapsedSec * (100 - p)) / pEff;
+    }
+  }
+
+  let heuristicEta: number | null = null;
+  if (dur != null && dur > 0 && p < 100) {
+    const total = heuristicTotalSeconds(dur, sizeBytes);
+    heuristicEta = (total * (100 - p)) / 100;
+  }
+
+  const etaSec =
+    linearEta != null && heuristicEta != null ? Math.max(linearEta, heuristicEta) : (linearEta ?? heuristicEta);
+  if (etaSec == null || !Number.isFinite(etaSec)) {
+    if (p < 8) return 'Ориентировочное время станет понятнее, когда прогресс вырастет (кодирование только началось).';
+    return 'Ориентировочное время сейчас сложно оценить — подсказка обновится на следующих шагах.';
+  }
+
+  const capped = Math.min(etaSec, 6 * 3600);
+  const formatted = formatEtaRounded(capped);
+  if (!formatted) return 'Ориентировочное время сейчас сложно оценить — подсказка обновится на следующих шагах.';
+  return `Примерно осталось: ${formatted} (ориентировочно: прогресс распределён неравномерно).`;
+});
+
+const ffmpegLog = computed(() => poll.value?.ffmpeg_log || detail.value?.ffmpeg_log || '');
+const ffmpegLogShown = computed(() => ffmpegLog.value.trim() !== '');
 
 watch([playlistSrc, () => detail.value?.is_ready], async () => {
   if (detail.value?.is_ready && playlistSrc.value) {

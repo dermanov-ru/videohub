@@ -14,9 +14,10 @@
       </div>
       <div class="feed-layout">
         <aside class="category-sidebar">
+          <p class="eyebrow">Категории</p>
           <div class="category-menu">
             <RouterLink class="category-link" to="/" exact-active-class="active">
-              <span>Все категории</span>
+              <span>Все видео</span>
               <strong>{{ totalVideos }}</strong>
             </RouterLink>
             <RouterLink

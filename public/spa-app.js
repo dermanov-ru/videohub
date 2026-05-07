@@ -184,6 +184,18 @@
         const u = storageUrl(t).replace(/\\/g, '/').replace(/'/g, "\\'");
         return { backgroundImage: "url('" + u + "')" };
       });
+      const createdLabel = computed(() => {
+        const raw = props.video.created_at;
+        const d = raw ? new Date(raw) : null;
+        if (!d || Number.isNaN(d.getTime())) return '';
+        return new Intl.DateTimeFormat('ru-RU', {
+          day: '2-digit',
+          month: '2-digit',
+          year: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+        }).format(d);
+      });
       function onEnter() {
         if (pv.value) pv.value.play().catch(() => {});
       }
@@ -193,20 +205,21 @@
           pv.value.currentTime = 0;
         }
       }
-      return { posterStyle, pv, onEnter, onLeave, storageUrl };
+      return { posterStyle, pv, onEnter, onLeave, storageUrl, createdLabel };
     },
     template:
       '<article class="feed-card">' +
       '<RouterLink :to="video.watch_path" class="feed-poster" :class="{ \'has-thumbnail\': !!video.thumbnail_path }" :style="posterStyle" @mouseenter="onEnter" @mouseleave="onLeave">' +
       '<video v-if="video.preview_path" ref="pv" class="feed-preview-video" :src="storageUrl(video.preview_path)" muted playsinline loop preload="metadata" />' +
-      '<span class="poster-glow" aria-hidden="true" /><span class="poster-label">{{ video.status_label }}</span>' +
+      '<span class="poster-glow" aria-hidden="true" />' +
       '<span v-if="video.is_ready" class="poster-play" aria-hidden="true" /><span v-else class="poster-processing" aria-hidden="true" />' +
-      '<span v-if="!video.is_ready" class="poster-status">{{ video.progress_percent }}%</span></RouterLink>' +
+      '<span v-if="!video.is_ready" class="poster-status">{{ video.status_label }}</span></RouterLink>' +
       '<div class="feed-content"><RouterLink class="category-pill" :to="\'/category/\' + video.category_slug">{{ video.category_name }}</RouterLink>' +
-      '<div class="feed-copy"><h3>{{ video.title }}</h3><p class="feed-meta">{{ video.original_filename }}</p></div>' +
-      '<div class="feed-meta-row"><span class="feed-meta-views"><span class="feed-meta-views-icon">▶</span> {{ video.views_count }}</span>' +
-      '<span v-if="video.duration_compact_label" class="feed-meta-duration"><span class="feed-meta-duration-icon">⏱</span> {{ video.duration_compact_label }}</span></div>' +
-      '<div class="feed-actions"><RouterLink class="social-action primary-action" :to="video.watch_path"><strong>Смотреть</strong><span>Страница</span></RouterLink></div></div></article>',
+      '<div class="feed-copy"><h3>{{ video.title }}</h3></div>' +
+      '<div class="feed-meta-row"><span class="feed-meta-views"><span class="feed-meta-views-icon">👁</span> {{ video.views_count }}</span>' +
+      '<span class="feed-meta-date">{{ createdLabel }}</span>' +
+      '<span v-if="video.duration_compact_label" class="feed-meta-duration"><span class="feed-meta-duration-icon">🕐</span> {{ video.duration_compact_label }}</span></div>' +
+      '</div></article>',
   };
 
   const HomeView = {
@@ -236,11 +249,10 @@
     template:
       '<section class="feed-section"><div v-if="error" class="alert error"><p>{{ error }}</p></div>' +
       '<div v-else-if="loading" class="muted">Загрузка…</div><template v-else>' +
-      '<div class="section-heading"><div><p class="eyebrow">Лента</p><h2>Все категории</h2></div><div class="muted">Всего: {{ totalVideos }}</div></div>' +
-      '<div class="feed-layout"><aside class="category-sidebar"><div class="category-menu">' +
-      '<RouterLink class="category-link" to="/" exact-active-class="active"><span>Все</span><strong>{{ totalVideos }}</strong></RouterLink>' +
+      '<div class="feed-layout"><aside class="category-sidebar"><p class="eyebrow">Категории</p><div class="category-menu">' +
+      '<RouterLink class="category-link" to="/" exact-active-class="active"><span>Все видео</span><strong>{{ totalVideos }}</strong></RouterLink>' +
       '<RouterLink v-for="c in categories" :key="c.id" class="category-link" :to="\'/category/\' + c.slug" active-class="active"><span>{{ c.name }}</span><strong>{{ c.videos_count }}</strong></RouterLink>' +
-      '</div></aside><div><div v-if="!videos.length" class="card empty-state"><p class="muted">Нет видео.</p><RouterLink class="button" to="/upload">Загрузить</RouterLink></div>' +
+      '</div></aside><div><div v-if="!videos.length" class="card empty-state"><h3>Пока нет загруженных видео</h3><p class="muted">Добавьте первый MP4-файл, и он появится в этой ленте после постановки в очередь.</p><RouterLink class="button" to="/upload">Загрузить видео</RouterLink></div>' +
       '<div v-else class="video-list social-feed"><FeedCard v-for="v in videos" :key="v.id" :video="v" /></div></div></div></template></section>',
   };
 
@@ -286,8 +298,8 @@
       '<section class="feed-section"><div v-if="error" class="alert error"><p>{{ error }}</p></div>' +
       '<div v-else-if="loading" class="muted">Загрузка…</div><template v-else>' +
       '<div class="section-heading"><div><p class="eyebrow">Категория</p><h2>{{ categoryName }}</h2></div><RouterLink class="button" to="/">Все</RouterLink></div>' +
-      '<div class="feed-layout"><aside class="category-sidebar"><div class="category-menu">' +
-      '<RouterLink class="category-link" to="/" exact-active-class="active"><span>Все</span><strong>{{ totalVideos }}</strong></RouterLink>' +
+      '<div class="feed-layout"><aside class="category-sidebar"><p class="eyebrow">Категории</p><div class="category-menu">' +
+      '<RouterLink class="category-link" to="/" exact-active-class="active"><span>Все видео</span><strong>{{ totalVideos }}</strong></RouterLink>' +
       '<RouterLink v-for="c in categories" :key="c.id" class="category-link" :to="\'/category/\' + c.slug" active-class="active"><span>{{ c.name }}</span><strong>{{ c.videos_count }}</strong></RouterLink>' +
       '</div></aside><div><div v-if="!videos.length" class="card empty-state"><p class="muted">Пусто.</p><RouterLink class="button" to="/upload">Загрузить</RouterLink></div>' +
       '<div v-else class="video-list social-feed"><FeedCard v-for="v in videos" :key="v.id" :video="v" /></div></div></div></template></section>',
@@ -412,20 +424,26 @@
     },
     template:
       '<section class="feed-section"><div class="upload-layout">' +
-      '<div class="upload-showcase"><div><p class="eyebrow">Загрузка</p><h1>HLS pipeline</h1>' +
-      '<p class="muted">Чанки на upload-service или multipart в PHP.</p></div>' +
-      '<div class="pipeline-card"><div><span>1</span><strong>Файл</strong><p>Чанки или целиком</p></div>' +
-      '<div><span>2</span><strong>Очередь</strong><p>RabbitMQ</p></div><div><span>3</span><strong>HLS</strong><p>Worker</p></div></div></div>' +
-      '<div class="upload-card"><div class="upload-card-header"><p class="eyebrow">Форма</p><h2>Параметры</h2></div>' +
+      '<div class="upload-showcase"><div><p class="eyebrow">Async video pipeline</p><h1>Загрузить видео</h1>' +
+      '<p class="muted">Видео попадёт в RabbitMQ, worker создаст HLS и thumbnail, а статус обработки будет обновляться автоматически.</p></div>' +
+      '<div class="pipeline-card"><div><span>1</span><strong>Upload</strong><p>Файл сохраняется на сервер</p></div>' +
+      '<div><span>2</span><strong>Queue</strong><p>Job уходит в RabbitMQ</p></div><div><span>3</span><strong>Worker</strong><p>FFmpeg генерирует HLS и preview</p></div></div></div>' +
+      '<div class="upload-card"><div class="upload-card-header"><p class="eyebrow">Новый ролик</p><h2>Добавить в ленту</h2>' +
+      '<p class="muted">Поддерживаются популярные видеоформаты до {{ config ? config.upload_max_label : \'…\' }}.</p>' +
+      '<p v-if="!config || !config.upload_service_public_url" class="muted">Чанковая загрузка отключена (нет UPLOAD_SERVICE_PUBLIC_URL). Используется загрузка через PHP.</p>' +
+      '</div>' +
       '<div v-if="configError" class="alert error"><p>{{ configError }}</p></div>' +
       '<div v-if="message" class="alert" :class="messageOk ? \'status\' : \'error\'"><p>{{ message }}</p></div>' +
       '<form class="upload-form form" @submit.prevent="onSubmit">' +
       '<label>Название<input v-model="title" type="text" autocomplete="off" /></label>' +
       '<label>Категория<select v-model.number="categoryId" required><option disabled :value="0">—</option>' +
       '<option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>' +
-      '<label class="file-drop">Файл<input ref="fileRef" type="file" :accept="config ? config.video_accept : \'video/*\'" required @change="onFile" />' +
-      '<span v-if="file">{{ file.name }}</span><span v-else class="muted">Выберите файл</span></label>' +
-      '<div v-if="progress > 0 && progress < 100" class="processing-progress"><progress :value="progress" max="100"></progress><span class="muted">{{ progress }}%</span></div>' +
+      '<label class="file-drop"><span class="file-drop-icon">Видео</span><strong>Выберите видео или перетащите файл</strong>' +
+      '<span><span v-if="file">{{ file.name }}</span><span v-else>Файл ещё не выбран</span></span>' +
+      '<input ref="fileRef" type="file" :accept="config ? config.video_accept : \'video/*\'" required @change="onFile" /></label>' +
+      '<div v-if="busy || (progress > 0 && progress <= 100)" class="upload-progress">' +
+      '<div class="upload-progress-header"><span>{{ busy ? \'Загрузка…\' : \'Готово\' }}</span><strong>{{ progress }}%</strong></div>' +
+      '<progress :value="progress" max="100"></progress><p class="muted">Не закрывайте страницу до завершения загрузки файла.</p></div>' +
       '<div style="display:flex;flex-wrap:wrap;gap:12px"><button type="submit" :disabled="busy">{{ primaryLabel }}</button>' +
       '<button type="button" class="upload-alt-btn" :disabled="busy || !file" @click="submitMultipartInternal">Только PHP</button></div></form></div></div></section>',
   };
@@ -464,6 +482,7 @@
           hls = null;
         }
       }
+      const playerMessage = ref('');
       function attachHls() {
         const el = videoRef.value;
         const src = playlistSrc.value;
@@ -473,10 +492,13 @@
           hls = new Hls({ enableWorker: true });
           hls.loadSource(src);
           hls.attachMedia(el);
+          playerMessage.value = 'Используется HLS.js playback.';
         } else if (el.canPlayType('application/vnd.apple.mpegurl')) {
           el.src = src;
+          playerMessage.value = '';
         } else {
           loadError.value = 'HLS недоступен.';
+          playerMessage.value = 'Ваш браузер не поддерживает HLS playback.';
         }
       }
       function stopPoll() {
@@ -584,6 +606,69 @@
         stopPoll();
         destroyHls();
       });
+      function formatEtaRounded(seconds) {
+        if (!Number.isFinite(seconds) || seconds <= 0) return null;
+        const s = Math.round(seconds);
+        if (s < 45) return `~${Math.max(5, s)} с`;
+        if (s < 90) return '~1 мин';
+        const minutes = Math.round(s / 60);
+        if (minutes < 60) return `~${minutes} мин`;
+        const h = Math.floor(s / 3600);
+        const restMin = Math.round((s % 3600) / 60);
+        if (restMin === 0) return `~${h} ч`;
+        return `~${h} ч ${restMin} мин`;
+      }
+
+      function heuristicTotalSeconds(durationSec, sizeBytes) {
+        const base = 25 + 0.22 * durationSec;
+        let extra = 0;
+        if (sizeBytes > 500 * 1024 * 1024) extra += 120;
+        else if (sizeBytes > 100 * 1024 * 1024) extra += 40;
+        return Math.max(30, base + extra);
+      }
+
+      const etaText = computed(() => {
+        const data = poll.value;
+        const st = (data && data.status) || (detail.value && detail.value.status);
+        if (st === 'queued') {
+          return 'В очереди: ориентировочное время появится после старта обработки (зависит от загрузки сервера и длины ролика).';
+        }
+        if (st !== 'processing' || !data) return '';
+        const p = Number(data.progress_percent);
+        const started = data.processing_started_at ? Date.parse(data.processing_started_at) : NaN;
+        const dur = data.duration_seconds != null ? Number(data.duration_seconds) : null;
+        const sizeBytes = data.original_size_bytes != null ? Number(data.original_size_bytes) : 0;
+
+        let linearEta = null;
+        if (Number.isFinite(started) && p >= 8) {
+          const elapsedSec = (Date.now() - started) / 1000;
+          if (elapsedSec > 3) {
+            const pEff = Math.max(p, 8);
+            linearEta = elapsedSec * (100 - p) / pEff;
+          }
+        }
+
+        let heuristicEta = null;
+        if (dur != null && dur > 0 && p < 100) {
+          const total = heuristicTotalSeconds(dur, sizeBytes);
+          heuristicEta = total * (100 - p) / 100;
+        }
+
+        const etaSec = (linearEta != null && heuristicEta != null) ? Math.max(linearEta, heuristicEta) : (linearEta ?? heuristicEta);
+        if (etaSec == null || !Number.isFinite(etaSec)) {
+          if (p < 8) return 'Ориентировочное время станет понятнее, когда прогресс вырастет (кодирование только началось).';
+          return 'Ориентировочное время сейчас сложно оценить — подсказка обновится на следующих шагах.';
+        }
+
+        const capped = Math.min(etaSec, 6 * 3600);
+        const formatted = formatEtaRounded(capped);
+        if (!formatted) return 'Ориентировочное время сейчас сложно оценить — подсказка обновится на следующих шагах.';
+        return `Примерно осталось: ${formatted} (ориентировочно: прогресс распределён неравномерно).`;
+      });
+
+      const ffmpegLog = computed(() => (poll.value && poll.value.ffmpeg_log) || (detail.value && detail.value.ffmpeg_log) || '');
+      const ffmpegLogShown = computed(() => String(ffmpegLog.value || '').trim() !== '');
+
       return {
         detail,
         loadError,
@@ -595,25 +680,32 @@
         statusLabel,
         statusHint,
         onPlay,
+        etaText,
+        playerMessage,
+        ffmpegLog,
+        ffmpegLogShown,
+        storageUrl,
       };
     },
     template:
       '<section class="feed-section"><div v-if="loadError" class="alert error"><p>{{ loadError }}</p></div>' +
       '<div v-else-if="!detail" class="muted">Загрузка…</div><template v-else>' +
-      '<div class="hero watch-hero"><div><RouterLink class="category-pill" :to="\'/category/\' + detail.category_slug">{{ detail.category_name }}</RouterLink>' +
-      '<h1>{{ detail.title }}</h1><p class="muted">{{ detail.original_filename }}</p></div></div>' +
-      '<div class="watch-layout"><div class="watch-player-card">' +
-      '<div v-if="detail.is_ready && playlistSrc" class="watch-player-shell">' +
-      '<video ref="videoRef" controls playsinline preload="metadata" class="watch-video" @play="onPlay" /></div>' +
-      '<div v-else class="watch-status-card"><span class="poster-label">{{ statusLabel }}</span>' +
-      '<p class="processing-eta">{{ statusHint }}</p><div class="processing-progress">' +
-      '<progress :value="(poll && poll.progress_percent != null) ? poll.progress_percent : detail.progress_percent" max="100"></progress></div>' +
-      '<pre v-if="detail.status === \'failed\' && detail.ffmpeg_log" class="feed-log">{{ detail.ffmpeg_log }}</pre></div>' +
-      '<div v-if="detail.is_ready" class="watch-player-message muted">Просмотров: {{ viewsCount != null ? viewsCount : detail.views_count }}</div></div>' +
-      '<aside class="watch-info-card"><h2>Сведения</h2><p class="muted">{{ statusLabel }}</p>' +
-      '<p v-if="detail.duration_compact_label" class="muted">{{ detail.duration_compact_label }}</p>' +
-      '<p v-if="detail.original_size_label" class="muted">{{ detail.original_size_label }}</p>' +
-      '<RouterLink class="button" to="/">← Лента</RouterLink></aside></div>' +
+      '<RouterLink class="category-pill" :to="\'/category/\' + detail.category_slug">{{ detail.category_name }}</RouterLink>' +
+      '<h1 class="watch-title">{{ detail.title }}</h1>' +
+      '<div v-if="!detail.is_ready" class="alert warning status-panel"><span>Видео сейчас имеет статус: <strong>{{ statusLabel }}</strong>.</span>' +
+      '<span class="muted">Страница обновится автоматически, когда HLS будет готов.</span></div>' +
+      '<div v-if="!detail.is_ready" class="processing-progress"><div class="upload-progress-header"><span>Прогресс обработки</span>' +
+      '<strong>{{ (poll && poll.progress_percent != null) ? poll.progress_percent : detail.progress_percent }}%</strong></div>' +
+      '<progress :value="(poll && poll.progress_percent != null) ? poll.progress_percent : detail.progress_percent" max="100"></progress>' +
+      '<p class="muted" id="processing-progress-details">{{ (poll && poll.status === \'failed\') ? \'Обработка завершилась ошибкой.\' : \'Worker обновляет прогресс по мере обработки видео.\' }}</p>' +
+      '<p v-if="etaText" class="processing-eta muted" id="processing-eta">{{ etaText }}</p></div>' +
+      '<div v-if="detail.is_ready && playlistSrc" class="watch-player-card"><video ref="videoRef" id="player" controls playsinline preload="metadata" class="watch-video" @play="onPlay" /></div>' +
+      '<div class="watch-actions"><div class="watch-action"><span class="watch-action-icon">👁</span><span>Просмотры</span>' +
+      '<strong id="views-count">{{ viewsCount != null ? viewsCount : detail.views_count }}</strong></div>' +
+      '<a v-if="detail.original_path" class="watch-action" :href="storageUrl(detail.original_path)" :download="detail.original_filename"><span class="watch-action-icon">↓</span><span>Оригинал</span><strong>Скачать</strong></a></div>' +
+      '<p class="watch-detail-stats muted">Оригинал: {{ detail.original_size_label || \"—\" }}<br>Обработка: {{ detail.processing_duration_label || \"—\" }}<br>Сегментов HLS: {{ detail.hls_segment_count_label || \"—\" }}</p>' +
+      '<details v-if="ffmpegLogShown" open><summary>FFmpeg log</summary><pre class="feed-log">{{ ffmpegLog }}</pre></details>' +
+      '<p v-if="playerMessage" id="player-message" class="muted">{{ playerMessage }}</p>' +
       '<div v-if="related.length" class="feed-section"><div class="section-heading"><h2>Ещё</h2></div>' +
       '<div class="video-list related-feed"><FeedCard v-for="v in related" :key="v.id" :video="v" /></div></div></template></section>',
   };
@@ -626,6 +718,20 @@
       const busy = ref(false);
       const msg = ref('');
       const msgOk = ref(false);
+
+      function bytesLabel(bytes) {
+        const units = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ'];
+        let size = Number(bytes || 0);
+        let u = 0;
+        while (size >= 1024 && u < units.length - 1) {
+          size /= 1024;
+          u += 1;
+        }
+        if (u === 0) return `${Math.round(size)} ${units[0]}`;
+        const fixed = size >= 10 ? size.toFixed(0) : size.toFixed(1);
+        return `${fixed} ${units[u]}`;
+      }
+
       async function reload() {
         error.value = '';
         try {
@@ -667,20 +773,80 @@
         postAction({ action: 'delete_one', video_id: videoId });
       }
       onMounted(reload);
-      return { overview, error, busy, msg, msgOk, reload, dropStuck, deleteOne };
+      return { overview, error, busy, msg, msgOk, reload, dropStuck, deleteOne, bytesLabel };
     },
     template:
-      '<section class="feed-section"><div class="section-heading"><div><p class="eyebrow">Админ</p><h2>Обзор</h2></div>' +
+      '<section class="feed-section">' +
+      '<header class="hero social-hero"><div><p class="eyebrow">Админка</p><h1>Админка</h1>' +
+      '<p class="muted">Сброс зависших в очереди/обработке и полный список роликов с удалением по одному. Удаление снимает запись из базы и файлы оригинала, HLS, превью и thumbnail.</p>' +
+      '<div v-if="overview" class="admin-storage-summary">' +
+      '<p class="admin-storage-summary-total">Всего файлов в <code class="admin-code">public/storage</code>: <strong>{{ bytesLabel(overview.storage.total) }}</strong></p>' +
+      '<ul class="admin-storage-breakdown muted">' +
+      '<li>Оригиналы (готовые файлы): <strong>{{ bytesLabel(overview.storage.originals_completed) }}</strong></li>' +
+      '<li>Незавершённые загрузки Go (<code class="admin-code">*.part</code>): <strong>{{ bytesLabel(overview.storage.originals_partial) }}</strong></li>' +
+      '<li>HLS (<code class="admin-code">.ts</code>): <strong>{{ bytesLabel(overview.storage.hls) }}</strong></li>' +
+      '<li>Постеры: <strong>{{ bytesLabel(overview.storage.thumbnails) }}</strong></li>' +
+      '<li>Превью для ленты: <strong>{{ bytesLabel(overview.storage.previews) }}</strong></li>' +
+      '</ul>' +
+      '<p class="muted admin-storage-footnote">По таблице ниже (сумма по роликам в БД): оригиналы {{ bytesLabel(overview.storage_listed_sums.originals) }}, HLS {{ bytesLabel(overview.storage_listed_sums.hls) }}, постер + превью {{ bytesLabel(overview.storage_listed_sums.thumb_preview) }}. Расхождение с шапкой возможно из‑за «осиротевших» файлов без записи в MySQL.</p>' +
+      '</div></div></header>' +
+      '<div class="section-heading"><div><p class="eyebrow">Действия</p><h2>Очередь и чистка</h2></div>' +
       '<button type="button" class="button" :disabled="busy" @click="reload">Обновить</button></div>' +
       '<div v-if="error" class="alert error"><p>{{ error }}</p></div><div v-else-if="!overview" class="muted">…</div>' +
-      '<template v-else><div class="card" style="margin-bottom:18px">' +
-      '<p>Застряло: <strong>{{ overview.stuck_count }}</strong></p><p class="muted">Всего {{ overview.total_count }}</p>' +
-      '<button type="button" class="button button-danger" :disabled="busy || !overview.stuck_count" @click="dropStuck">Сбросить</button></div>' +
+      '<template v-else>' +
       '<div v-if="msg" class="alert" :class="msgOk ? \'status\' : \'error\'"><p>{{ msg }}</p></div>' +
-      '<div class="card"><h3>Видео</h3><div class="video-list" style="gap:10px">' +
-      '<div v-for="v in overview.all_videos" :key="v.id" class="video-card" style="flex-wrap:wrap;justify-content:space-between">' +
-      '<div><strong>{{ v.title }}</strong><p class="muted">{{ v.id }}</p></div>' +
-      '<button type="button" class="button button-danger" :disabled="busy" @click="deleteOne(v.id)">Удалить</button></div></div></div></template></section>',
+      '<h2 style="margin:0 0 .75rem">Зависшие видео</h2>' +
+      '<div v-if="!overview.stuck_videos.length" class="card empty-state"><h3>Нет роликов в очереди или обработке</h3><p class="muted">Все задачи завершены или ещё не созданы.</p></div>' +
+      '<section v-else class="card"><p class="muted" style="margin-top:0">Статусы «в очереди» и «обработка».</p>' +
+      '<button type="button" class="button" :disabled="busy" @click="dropStuck">Сбросить все зависшие ({{ overview.stuck_count }})</button>' +
+      '<div style="margin-top:2rem;overflow-x:auto"><table class="admin-table" style="width:100%;border-collapse:collapse">' +
+      '<thead><tr>' +
+      '<th style="text-align:left;padding:.5rem;border-bottom:1px solid var(--border,#333)">ID</th>' +
+      '<th style="text-align:left;padding:.5rem;border-bottom:1px solid var(--border,#333)">Название</th>' +
+      '<th style="text-align:left;padding:.5rem;border-bottom:1px solid var(--border,#333)">Статус</th>' +
+      '<th style="text-align:right;padding:.5rem;border-bottom:1px solid var(--border,#333)">%</th>' +
+      '<th style="text-align:right;padding:.5rem;border-bottom:1px solid var(--border,#333)">Оригинал</th>' +
+      '<th style="text-align:right;padding:.5rem;border-bottom:1px solid var(--border,#333)">HLS</th>' +
+      '<th style="text-align:right;padding:.5rem;border-bottom:1px solid var(--border,#333)">Постер / превью</th>' +
+      '<th style="text-align:left;padding:.5rem;border-bottom:1px solid var(--border,#333)">Создано</th>' +
+      '</tr></thead><tbody>' +
+      '<tr v-for="v in overview.stuck_videos" :key="v.id">' +
+      '<td style="padding:.5rem;border-bottom:1px solid rgb(255 255 255 / 8%);font-family:monospace;font-size:.85rem">{{ v.id }}</td>' +
+      '<td style="padding:.5rem;border-bottom:1px solid rgb(255 255 255 / 8%)">{{ v.title }}</td>' +
+      '<td style="padding:.5rem;border-bottom:1px solid rgb(255 255 255 / 8%)">{{ v.status_label }}</td>' +
+      '<td style="padding:.5rem;border-bottom:1px solid rgb(255 255 255 / 8%);text-align:right">{{ v.progress_percent }}</td>' +
+      '<td style="padding:.5rem;border-bottom:1px solid rgb(255 255 255 / 8%);text-align:right;white-space:nowrap">{{ v.original_label || \'—\' }}</td>' +
+      '<td style="padding:.5rem;border-bottom:1px solid rgb(255 255 255 / 8%);text-align:right;white-space:nowrap">{{ v.hls_label || \'—\' }}</td>' +
+      '<td style="padding:.5rem;border-bottom:1px solid rgb(255 255 255 / 8%);text-align:right;white-space:nowrap">{{ v.thumb_preview_label || \'—\' }}</td>' +
+      '<td style="padding:.5rem;border-bottom:1px solid rgb(255 255 255 / 8%)">{{ v.created_label || \'\' }}</td>' +
+      '</tr></tbody></table></div></section>' +
+      '<section class="card" style="margin-top:2rem"><h2 style="margin-top:0">Все видео</h2>' +
+      '<p class="muted" style="margin-bottom:1rem">Всего: <strong>{{ overview.total_count }}</strong></p>' +
+      '<div v-if="!overview.all_videos.length" class="muted">В базе пока нет роликов.</div>' +
+      '<div v-else style="overflow-x:auto"><table class="admin-table" style="width:100%;border-collapse:collapse">' +
+      '<thead><tr>' +
+      '<th style="text-align:left;padding:.5rem;border-bottom:1px solid var(--border,#333)">ID</th>' +
+      '<th style="text-align:left;padding:.5rem;border-bottom:1px solid var(--border,#333)">Название</th>' +
+      '<th style="text-align:left;padding:.5rem;border-bottom:1px solid var(--border,#333)">Статус</th>' +
+      '<th style="text-align:right;padding:.5rem;border-bottom:1px solid var(--border,#333)">%</th>' +
+      '<th style="text-align:right;padding:.5rem;border-bottom:1px solid var(--border,#333)">Оригинал</th>' +
+      '<th style="text-align:right;padding:.5rem;border-bottom:1px solid var(--border,#333)">HLS</th>' +
+      '<th style="text-align:right;padding:.5rem;border-bottom:1px solid var(--border,#333)">Постер / превью</th>' +
+      '<th style="text-align:left;padding:.5rem;border-bottom:1px solid var(--border,#333)">Создано</th>' +
+      '<th style="text-align:right;padding:.5rem;border-bottom:1px solid var(--border,#333)"></th>' +
+      '</tr></thead><tbody>' +
+      '<tr v-for="v in overview.all_videos" :key="v.id">' +
+      '<td style="padding:.5rem;border-bottom:1px solid rgb(255 255 255 / 8%);font-family:monospace;font-size:.85rem">{{ v.id }}</td>' +
+      '<td style="padding:.5rem;border-bottom:1px solid rgb(255 255 255 / 8%)">{{ v.title }}</td>' +
+      '<td style="padding:.5rem;border-bottom:1px solid rgb(255 255 255 / 8%)">{{ v.status_label }}</td>' +
+      '<td style="padding:.5rem;border-bottom:1px solid rgb(255 255 255 / 8%);text-align:right">{{ v.progress_percent }}</td>' +
+      '<td style="padding:.5rem;border-bottom:1px solid rgb(255 255 255 / 8%);text-align:right;white-space:nowrap">{{ v.original_label || \'—\' }}</td>' +
+      '<td style="padding:.5rem;border-bottom:1px solid rgb(255 255 255 / 8%);text-align:right;white-space:nowrap">{{ v.hls_label || \'—\' }}</td>' +
+      '<td style="padding:.5rem;border-bottom:1px solid rgb(255 255 255 / 8%);text-align:right;white-space:nowrap">{{ v.thumb_preview_label || \'—\' }}</td>' +
+      '<td style="padding:.5rem;border-bottom:1px solid rgb(255 255 255 / 8%)">{{ v.created_label || \'\' }}</td>' +
+      '<td style="padding:.5rem;border-bottom:1px solid rgb(255 255 255 / 8%);text-align:right"><button type="button" class="button button-danger" :disabled="busy" @click="deleteOne(v.id)" style="font-size:.85rem;padding:.35rem .65rem">Удалить</button></td>' +
+      '</tr></tbody></table></div></section>' +
+      '</template></section>',
   };
 
   const router = createRouter({
@@ -698,7 +864,13 @@
   const App = {
     components: { RouterLink: RL, RouterView: VueRouter.RouterView },
     template:
-      '<div class="container"><header class="hero"><div><p class="eyebrow">VideoHub</p><h1>Видео в HLS</h1></div></header>' +
+      '<div class="container">' +
+      '<div class="hero-tech-block hero-tech-block-full">' +
+      '<p class="eyebrow">PHP 8.5 + Vue 3 (TS) SPA + RabbitMQ + Python worker + Go uploader + HLS.js</p>' +
+      '<p class="hero-arch-overview muted">PHP-приложение отдаёт статику SPA и JSON API, хранит метаданные в MySQL и кладёт задачи конвертации в очередь RabbitMQ; Python worker асинхронно забирает job, прогоняет FFmpeg (HLS, превью, постер) и обновляет статус ролика в базе. Фронт — SPA на Vue 3 + TypeScript: роутинг, лента/категории/загрузка/админка, опрос статуса обработки и воспроизведение готового потока через HLS.js (или нативный HLS). Отдельно считаются уникальные просмотры.</p>' +
+      '</div>' +
+      '<header class="hero social-hero"><div><h1>VideoHub</h1><p class="muted">Загружайте видео, следите за обработкой и смотрите готовые HLS-ролики в формате социальной ленты.</p></div>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:center"><RouterLink class="button" to="/upload">Загрузить видео</RouterLink></div></header>' +
       '<nav class="nav"><RouterLink class="button" to="/" active-class="primary-action">Лента</RouterLink>' +
       '<RouterLink class="button" to="/upload" active-class="primary-action">Загрузить</RouterLink>' +
       '<RouterLink class="button" to="/admin" active-class="primary-action">Админ</RouterLink></nav><RouterView /></div>',

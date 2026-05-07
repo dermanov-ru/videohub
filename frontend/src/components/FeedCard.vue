@@ -19,10 +19,9 @@
         preload="metadata"
       />
       <span class="poster-glow" aria-hidden="true" />
-      <span class="poster-label">{{ video.status_label }}</span>
       <span v-if="video.is_ready" class="poster-play" aria-hidden="true" />
       <span v-else class="poster-processing" aria-hidden="true" />
-      <span v-if="!video.is_ready" class="poster-status">{{ video.progress_percent }}%</span>
+      <span v-if="!video.is_ready" class="poster-status">{{ video.status_label }}</span>
     </RouterLink>
     <div class="feed-content">
       <RouterLink class="category-pill" :to="`/category/${video.category_slug}`">{{
@@ -30,23 +29,17 @@
       }}</RouterLink>
       <div class="feed-copy">
         <h3>{{ video.title }}</h3>
-        <p class="feed-meta">{{ video.original_filename }}</p>
       </div>
       <div class="feed-meta-row">
         <span class="feed-meta-views">
-          <span class="feed-meta-views-icon" aria-hidden="true">▶</span>
+          <span class="feed-meta-views-icon" aria-hidden="true">👁</span>
           {{ video.views_count }}
         </span>
+        <span class="feed-meta-date">{{ createdLabel }}</span>
         <span v-if="video.duration_compact_label" class="feed-meta-duration">
-          <span class="feed-meta-duration-icon" aria-hidden="true">⏱</span>
+          <span class="feed-meta-duration-icon" aria-hidden="true">🕐</span>
           {{ video.duration_compact_label }}
         </span>
-      </div>
-      <div class="feed-actions">
-        <RouterLink class="social-action primary-action" :to="video.watch_path">
-          <strong>Смотреть</strong>
-          <span>Открыть страницу</span>
-        </RouterLink>
       </div>
     </div>
   </article>
@@ -70,6 +63,19 @@ const posterStyle = computed(() => {
   return {
     backgroundImage: `url('${u}')`,
   };
+});
+
+const createdLabel = computed(() => {
+  const raw = props.video.created_at;
+  const d = raw ? new Date(raw) : null;
+  if (!d || Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('ru-RU', {
+    day: '2-digit',
+    month: '2-digit',
+    year: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(d);
 });
 
 function storageUrl(p: string | null) {

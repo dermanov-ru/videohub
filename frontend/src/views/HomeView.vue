@@ -5,18 +5,12 @@
     </div>
     <div v-else-if="loading" class="muted">Загрузка…</div>
     <template v-else>
-      <div class="section-heading">
-        <div>
-          <p class="eyebrow">Лента</p>
-          <h2>Все категории</h2>
-        </div>
-        <div class="muted">Всего роликов: {{ totalVideos }}</div>
-      </div>
       <div class="feed-layout">
         <aside class="category-sidebar">
+          <p class="eyebrow">Категории</p>
           <div class="category-menu">
             <RouterLink class="category-link" to="/" exact-active-class="active">
-              <span>Все категории</span>
+              <span>Все видео</span>
               <strong>{{ totalVideos }}</strong>
             </RouterLink>
             <RouterLink
@@ -33,7 +27,8 @@
         </aside>
         <div>
           <div v-if="videos.length === 0" class="card empty-state">
-            <p class="muted">Пока нет видео — загрузите первое.</p>
+            <h3>Пока нет загруженных видео</h3>
+            <p class="muted">Добавьте первый MP4-файл, и он появится в этой ленте после постановки в очередь.</p>
             <RouterLink class="button" to="/upload">Загрузить видео</RouterLink>
           </div>
           <div v-else class="video-list social-feed">

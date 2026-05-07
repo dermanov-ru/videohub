@@ -77,6 +77,23 @@ if ($method === 'GET' && $path === '/admin/overview') {
         $sumThumbPreviewListed += admin_video_thumb_preview_bytes($v);
     }
 
+    /**
+     * @return array<string, mixed>
+     */
+    $adminRow = static function (Video $v): array {
+        $hb = admin_video_hls_tree_bytes($v);
+        $tb = admin_video_thumb_preview_bytes($v);
+
+        return array_merge(VideoPresenter::feedPayload($v), [
+            'created_label' => $v->createdAt->format('d.m.y H:i'),
+            'original_label' => admin_video_original_label($v),
+            'hls_bytes' => $hb,
+            'hls_label' => $hb > 0 ? format_storage_bytes_label($hb) : '—',
+            'thumb_preview_bytes' => $tb,
+            'thumb_preview_label' => $tb > 0 ? format_storage_bytes_label($tb) : '—',
+        ]);
+    };
+
     api_json_response(200, [
         'storage' => $totals,
         'storage_listed_sums' => [
@@ -84,8 +101,8 @@ if ($method === 'GET' && $path === '/admin/overview') {
             'hls' => $sumHlsListed,
             'thumb_preview' => $sumThumbPreviewListed,
         ],
-        'stuck_videos' => array_map(static fn (Video $v): array => VideoPresenter::feedPayload($v), $stuck),
-        'all_videos' => array_map(static fn (Video $v): array => VideoPresenter::feedPayload($v), $all),
+        'stuck_videos' => array_map($adminRow, $stuck),
+        'all_videos' => array_map($adminRow, $all),
         'stuck_count' => count($stuck),
         'total_count' => count($all),
     ]);

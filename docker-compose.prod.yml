@@ -27,6 +27,9 @@ services:
       - .:/app
       - app_vendor:/app/vendor
     restart: unless-stopped
+    networks:
+      - internal
+      - server-overlay
 
   upload-service:
     build:
@@ -44,6 +47,8 @@ services:
     volumes:
       - .:/app
     restart: unless-stopped
+    networks:
+      - internal
 
   worker:
     build:
@@ -70,6 +75,8 @@ services:
     volumes:
       - .:/app
     restart: unless-stopped
+    networks:
+      - internal
 
   rabbitmq:
     image: rabbitmq:3-management
@@ -82,6 +89,8 @@ services:
       timeout: 5s
       retries: 10
     restart: unless-stopped
+    networks:
+      - internal
 
   mysql:
     image: mysql:8.4
@@ -98,7 +107,15 @@ services:
       timeout: 5s
       retries: 10
     restart: unless-stopped
+    networks:
+      - internal
 
 volumes:
   app_vendor:
   mysql_data:
+
+
+networks:
+  internal:
+  server-overlay:
+    external: true
