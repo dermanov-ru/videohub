@@ -61,10 +61,10 @@ type config struct {
 func loadConfig() config {
 	listen := getenv("UPLOAD_LISTEN", ":8090")
 	dir := getenv("UPLOAD_ORIGINALS_DIR", "./public/storage/originals")
-	maxStr := getenv("UPLOAD_MAX_BYTES", strconv.FormatInt(1<<30, 10)) // 1 GiB
+	maxStr := getenv("UPLOAD_MAX_BYTES", strconv.FormatInt(2<<30, 10)) // 2 GiB
 	maxBytes, err := strconv.ParseInt(maxStr, 10, 64)
 	if err != nil || maxBytes <= 0 {
-		maxBytes = 1 << 30
+		maxBytes = 2 << 30
 	}
 	cors := getenv("UPLOAD_CORS_ALLOW_ORIGIN", "*")
 	chunkHint, _ := strconv.ParseInt(getenv("UPLOAD_CHUNK_SIZE_HINT", "8388608"), 10, 64) // 8 MiB

@@ -48,7 +48,7 @@ services:
     environment:
       UPLOAD_LISTEN: ":8090"
       UPLOAD_ORIGINALS_DIR: /app/public/storage/originals
-      UPLOAD_MAX_BYTES: "1073741824"
+      UPLOAD_MAX_BYTES: "2147483648"
       # Origin страницы приложения (upload.php и т.д.).
       UPLOAD_CORS_ALLOW_ORIGIN: https://videohub.dermanov.ru
     volumes:
