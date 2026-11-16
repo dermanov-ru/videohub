@@ -38,6 +38,10 @@ RUN composer install --prefer-dist --no-interaction --optimize-autoloader
 
 COPY . .
 
+# data/videos.json in the repo is pre-MySQL demo metadata. bin/migrate.php imports it on every
+# release (INSERT IGNORE), so in the image it must be empty, otherwise deleted demo videos come back.
+RUN echo '[]' > data/videos.json
+
 COPY --from=frontend /app/public/index.html public/index.html
 COPY --from=frontend /app/public/vite public/vite
 
