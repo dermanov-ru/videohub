@@ -41,6 +41,7 @@ if ($method === 'GET' && $path === '/config') {
         'upload_max_bytes' => UploadLimits::MAX_BYTES,
         'upload_max_label' => UploadLimits::LABEL,
         'video_accept' => VideoContainerRules::htmlAcceptAttribute(),
+        'auth_api_url' => app_config()->authApiUrl,
     ]);
 }
 

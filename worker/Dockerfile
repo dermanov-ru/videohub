@@ -9,4 +9,7 @@ WORKDIR /app
 COPY worker/requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt
 
+ENV PYTHONUNBUFFERED=1
+COPY worker/worker.py worker/worker.py
+
 CMD ["python", "worker/worker.py"]

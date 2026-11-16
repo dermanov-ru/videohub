@@ -1,0 +1,39 @@
+# Выкладка на VM videohub (домашний Proxmox) через self-hosted runner.
+#
+# Безопасность публичного репозитория: deploy запускается ТОЛЬКО на push в master
+# этого репозитория и вручную (workflow_dispatch). Триггеров pull_request / pull_request_target
+# здесь нет и быть не должно: иначе PR из форка исполнит свой код на VM.
+# В настройках репозитория дополнительно включено «Require approval for all external
+# contributors», токен workflow — только чтение.
+name: deploy
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-videohub
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'dermanov-ru/videohub' && github.ref == 'refs/heads/master'
+    runs-on: [self-hosted, videohub-deploy]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: release
+        run: /srv/videohub-deploy/release.sh "$GITHUB_WORKSPACE" "${GITHUB_SHA::12}"
+
+  rollback-hint:
+    needs: deploy
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Выкладка не прошла, release.sh вернул прошлый тег. Ручной откат — ssh home-videohub sudo -u deploy /srv/videohub-deploy/release.sh --rollback"

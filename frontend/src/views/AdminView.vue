@@ -1,5 +1,6 @@
 <template>
   <section class="feed-section">
+    <LoginGate require-owner @ready="reload">
     <header class="hero social-hero">
       <div>
         <p class="eyebrow">Админка</p>
@@ -158,13 +159,16 @@
         </div>
       </section>
     </template>
+      </LoginGate>
   </section>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { ref } from 'vue';
 import type { FeedVideo } from '@/types';
 import { invalidateFeedListCache } from '@/lib/api';
+import { authHeaders, errorText } from '@/lib/auth';
+import LoginGate from '@/components/LoginGate.vue';
 
 interface StorageTotals {
   total: number;
@@ -194,8 +198,8 @@ const msgOk = ref(false);
 async function reload() {
   error.value = '';
   try {
-    const r = await fetch('/api/admin/overview');
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const r = await fetch('/api/admin/overview', { headers: authHeaders() });
+    if (!r.ok) throw new Error(await errorText(r, `HTTP ${r.status}`));
     overview.value = (await r.json()) as Overview;
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
@@ -209,7 +213,7 @@ async function postAction(body: object) {
   try {
     const r = await fetch('/api/admin/actions', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...authHeaders() },
       body: JSON.stringify(body),
     });
     const data = (await r.json()) as { ok?: boolean; error?: string; dropped?: number };
@@ -250,5 +254,4 @@ function bytesLabel(bytes: number): string {
   return `${fixed} ${units[u]}`;
 }
 
-onMounted(reload);
 </script>

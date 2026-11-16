@@ -1,4 +1,6 @@
-/** Чанковая загрузка в upload-service (Go), затем регистрация в PHP. */
+/** Чанковая загрузка в upload-service (Go), затем регистрация в PHP. Все записи — с токеном входа. */
+
+import { authHeaders, errorText } from '@/lib/auth';
 
 export async function uploadChunked(
   file: File,
@@ -11,6 +13,7 @@ export async function uploadChunked(
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
+      ...authHeaders(),
     },
     body: JSON.stringify({
       filename: file.name,
@@ -19,8 +22,7 @@ export async function uploadChunked(
     }),
   });
   if (!create.ok) {
-    const err = (await create.json().catch(() => ({}))) as { error?: string };
-    throw new Error(err.error || `create upload: HTTP ${create.status}`);
+    throw new Error(await errorText(create, `create upload: HTTP ${create.status}`));
   }
   const session = (await create.json()) as {
     upload_id: string;
@@ -38,23 +40,22 @@ export async function uploadChunked(
       headers: {
         'Content-Type': 'application/octet-stream',
         'Content-Range': cr,
+        ...authHeaders(),
       },
       body: blob,
     });
     if (!put.ok) {
-      const err = (await put.json().catch(() => ({}))) as { error?: string };
-      throw new Error(err.error || `chunk: HTTP ${put.status}`);
+      throw new Error(await errorText(put, `chunk: HTTP ${put.status}`));
     }
     offset = end + 1;
     onProgress?.(Math.min(100, Math.round((offset / total) * 100)));
   }
   const done = await fetch(`${clean}/v1/uploads/${session.upload_id}/complete`, {
     method: 'POST',
-    headers: { Accept: 'application/json' },
+    headers: { Accept: 'application/json', ...authHeaders() },
   });
   if (!done.ok) {
-    const err = (await done.json().catch(() => ({}))) as { error?: string };
-    throw new Error(err.error || `complete: HTTP ${done.status}`);
+    throw new Error(await errorText(done, `complete: HTTP ${done.status}`));
   }
   const completed = (await done.json()) as {
     upload_id: string;
@@ -75,16 +76,18 @@ export async function registerStoredUpload(body: {
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
+      ...authHeaders(),
     },
     body: JSON.stringify(body),
   });
+  if (!r.ok) throw new Error(await errorText(r, `register: HTTP ${r.status}`));
   const data = (await r.json()) as {
     ok?: boolean;
     errors?: string[];
     video_id?: string;
     watch_url?: string;
   };
-  if (!r.ok || !data.ok) {
+  if (!data.ok) {
     throw new Error(data.errors?.[0] || `register: HTTP ${r.status}`);
   }
   return {
@@ -94,14 +97,15 @@ export async function registerStoredUpload(body: {
 }
 
 export async function uploadMultipart(form: FormData): Promise<{ video_id: string; watch_url: string }> {
-  const r = await fetch('/api/upload', { method: 'POST', body: form });
+  const r = await fetch('/api/upload', { method: 'POST', body: form, headers: authHeaders() });
+  if (!r.ok) throw new Error(await errorText(r, `multipart: HTTP ${r.status}`));
   const data = (await r.json()) as {
     ok?: boolean;
     errors?: string[];
     video_id?: string;
     watch_url?: string;
   };
-  if (!r.ok || !data.ok) {
+  if (!data.ok) {
     throw new Error(data.errors?.[0] || `multipart: HTTP ${r.status}`);
   }
   return {

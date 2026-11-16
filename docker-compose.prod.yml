@@ -1,125 +1,138 @@
+# Прод: VM videohub на домашнем Proxmox (10.10.40.10), TLS и вход — Caddy на edge.
+#
+# Код живёт в образах (без монтирования исходников). С хоста монтируются только данные
+# из VIDEOHUB_DATA: storage (видео, HLS, превью), mysql, rabbitmq. Пароли — в .env рядом
+# с данными, образец — .env.example. Выкладка: deploy/release.sh (его зовёт GitHub Actions
+# на self-hosted runner этой VM, см. GUIDE.md, раздел «Прод»).
+#
+# Наружу публикуются только два порта на адресе VM, куда пускает только edge:
+#   VIDEOHUB_BIND:8104 — приложение (nginx + php-fpm), VIDEOHUB_BIND:8105 — загрузчик.
+# Запись (загрузка, регистрация, админка) закрыта на edge через forward_auth в api.dermanov.ru.
+
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+
 services:
   app:
-    hostname: dermanov_videohub_app_host
-    container_name: dermanov_videohub_app_container
+    <<: *hardening
     build:
       context: .
       dockerfile: Dockerfile
+    image: videohub-app:${IMAGE_TAG:-latest}
+    hostname: dermanov_videohub_app_host
     depends_on:
-      rabbitmq:
-        condition: service_healthy
-      mysql:
-        condition: service_healthy
+      rabbitmq: { condition: service_healthy }
+      mysql: { condition: service_healthy }
     environment:
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
-      RABBITMQ_USER: guest
-      RABBITMQ_PASSWORD: guest
+      RABBITMQ_USER: ${RABBITMQ_USER:?}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?}
       RABBITMQ_QUEUE: video_transcoding
       MYSQL_HOST: mysql
       MYSQL_PORT: 3306
       MYSQL_DATABASE: video_hls_demo
       MYSQL_USER: video_app
-      MYSQL_PASSWORD: video_app_password
-      # Браузер ходит на upload-service с хоста пользователя (тот же хост, порт 8095).
-      #UPLOAD_SERVICE_PUBLIC_URL: http://sl-2.dermanov.ru:8095
-      UPLOAD_SERVICE_PUBLIC_URL: https://videohub-uploader.dermanov.ru
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?}
+      UPLOAD_SERVICE_PUBLIC_URL: ${UPLOAD_SERVICE_PUBLIC_URL:-https://videohub.dermanov.ru/uploader}
+      AUTH_API_PUBLIC_URL: ${AUTH_API_PUBLIC_URL:-https://api.dermanov.ru}
       CDN_ENABLED: "0"
-      CDN_PUBLIC_URL: https://videohub-cdn.dermanov.ru
     ports:
-      - "6969:8000"
+      - "${VIDEOHUB_BIND:-127.0.0.1}:8104:8000"
     volumes:
-      - .:/app
-      - ../docker/vendor:/app/vendor
-    restart: unless-stopped
-    networks:
-      - internal
-      - server-overlay
+      - ${VIDEOHUB_DATA:?}/storage:/app/public/storage
+    cpus: 1.5
+    mem_limit: 1g
+    networks: [internal]
 
   upload-service:
-    hostname: dermanov_videohub_uploader_host
-    container_name: dermanov_videohub_uploader_container
+    <<: *hardening
     build:
       context: .
       dockerfile: upload-service/Dockerfile
+    image: videohub-uploader:${IMAGE_TAG:-latest}
     user: "1000:1000"
-    #ports:
-    #  - "8095:8090"
+    cap_drop: [ALL]
+    read_only: true
     environment:
       UPLOAD_LISTEN: ":8090"
       UPLOAD_ORIGINALS_DIR: /app/public/storage/originals
-      UPLOAD_MAX_BYTES: "2147483648"
-      # Origin страницы приложения (upload.php и т.д.).
+      UPLOAD_MAX_BYTES: "3221225472"
+      UPLOAD_MIN_FREE_BYTES: "2147483648"
       UPLOAD_CORS_ALLOW_ORIGIN: https://videohub.dermanov.ru
+    ports:
+      - "${VIDEOHUB_BIND:-127.0.0.1}:8105:8090"
     volumes:
-      - .:/app
-    restart: unless-stopped
-    networks:
-      - internal
-      - server-overlay
+      - ${VIDEOHUB_DATA:?}/storage:/app/public/storage
+    cpus: 0.5
+    mem_limit: 256m
+    networks: [internal]
 
   worker:
+    <<: *hardening
     build:
       context: .
       dockerfile: worker/Dockerfile
+    image: videohub-worker:${IMAGE_TAG:-latest}
     user: "1000:1000"
+    cap_drop: [ALL]
     depends_on:
-      rabbitmq:
-        condition: service_healthy
-      mysql:
-        condition: service_healthy
+      rabbitmq: { condition: service_healthy }
+      mysql: { condition: service_healthy }
     environment:
       APP_ROOT: /app
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
-      RABBITMQ_USER: guest
-      RABBITMQ_PASSWORD: guest
+      RABBITMQ_USER: ${RABBITMQ_USER:?}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?}
       RABBITMQ_QUEUE: video_transcoding
       MYSQL_HOST: mysql
       MYSQL_PORT: 3306
       MYSQL_DATABASE: video_hls_demo
       MYSQL_USER: video_app
-      MYSQL_PASSWORD: video_app_password
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?}
     volumes:
-      - .:/app
-    restart: unless-stopped
-    networks:
-      - internal
+      - ${VIDEOHUB_DATA:?}/storage:/app/public/storage
+    # ffmpeg не должен съедать всю VM: перекодирование идёт в фоне
+    cpus: 2.0
+    mem_limit: 2g
+    networks: [internal]
 
   rabbitmq:
-    image: rabbitmq:3-management
-#    ports:
-#      - "5672:5672"
-#      - "15672:15672"
+    <<: *hardening
+    image: rabbitmq:3.13-alpine
+    hostname: videohub-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?}
+    volumes:
+      - ${VIDEOHUB_DATA:?}/rabbitmq:/var/lib/rabbitmq
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
       timeout: 5s
       retries: 10
-    restart: unless-stopped
-    networks:
-      - internal
+    mem_limit: 512m
+    networks: [internal]
 
   mysql:
+    <<: *hardening
     image: mysql:8.4
     environment:
-      MYSQL_ROOT_PASSWORD: root_password
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?}
       MYSQL_DATABASE: video_hls_demo
       MYSQL_USER: video_app
-      MYSQL_PASSWORD: video_app_password
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?}
     volumes:
-      - ../docker/mysql:/var/lib/mysql
+      - ${VIDEOHUB_DATA:?}/mysql:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u video_app -pvideo_app_password --silent"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u video_app -p$$MYSQL_PASSWORD --silent"]
       interval: 10s
       timeout: 5s
       retries: 10
-    restart: unless-stopped
-    networks:
-      - internal
-
+    mem_limit: 1g
+    networks: [internal]
 
 networks:
   internal:
-  server-overlay:
-    external: true

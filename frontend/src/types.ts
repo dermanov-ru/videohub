@@ -5,6 +5,8 @@ export interface AppConfig {
   upload_max_bytes: number;
   upload_max_label: string;
   video_accept: string;
+  /** api.dermanov.ru: вход через Telegram-бота. null — вход не настроен. */
+  auth_api_url: string | null;
 }
 
 export interface Category {

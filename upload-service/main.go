@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -56,20 +57,27 @@ type config struct {
 	MaxUpload     int64
 	CorsAllow     string
 	ChunkSizeHint int64
+	// MinFreeBytes — запас свободного места, который должен остаться после загрузки
+	// и перекодирования (HLS примерно равен исходнику, поэтому нужно 2× размера файла).
+	MinFreeBytes int64
 }
 
 func loadConfig() config {
 	listen := getenv("UPLOAD_LISTEN", ":8090")
 	dir := getenv("UPLOAD_ORIGINALS_DIR", "./public/storage/originals")
-	maxStr := getenv("UPLOAD_MAX_BYTES", strconv.FormatInt(2<<30, 10)) // 2 GiB
+	maxStr := getenv("UPLOAD_MAX_BYTES", strconv.FormatInt(3<<30, 10)) // 3 GiB
 	maxBytes, err := strconv.ParseInt(maxStr, 10, 64)
 	if err != nil || maxBytes <= 0 {
-		maxBytes = 2 << 30
+		maxBytes = 3 << 30
 	}
 	cors := getenv("UPLOAD_CORS_ALLOW_ORIGIN", "*")
 	chunkHint, _ := strconv.ParseInt(getenv("UPLOAD_CHUNK_SIZE_HINT", "8388608"), 10, 64) // 8 MiB
 	if chunkHint <= 0 {
 		chunkHint = 8 << 20
+	}
+	minFree, err := strconv.ParseInt(getenv("UPLOAD_MIN_FREE_BYTES", strconv.FormatInt(2<<30, 10)), 10, 64) // 2 GiB
+	if err != nil || minFree < 0 {
+		minFree = 2 << 30
 	}
 	return config{
 		ListenAddr:    listen,
@@ -77,7 +85,17 @@ func loadConfig() config {
 		MaxUpload:     maxBytes,
 		CorsAllow:     cors,
 		ChunkSizeHint: chunkHint,
+		MinFreeBytes:  minFree,
 	}
+}
+
+// freeBytes — свободное место на диске с каталогом dir.
+func freeBytes(dir string) (int64, error) {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(dir, &st); err != nil {
+		return 0, err
+	}
+	return int64(st.Bavail) * int64(st.Bsize), nil
 }
 
 func getenv(k, def string) string {
@@ -149,7 +167,7 @@ func corsHeaders(w http.ResponseWriter, r *http.Request, allow string) {
 		w.Header().Set("Access-Control-Allow-Origin", allow)
 	}
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
-	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Content-Range, Accept")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Content-Range, Accept, Authorization")
 	w.Header().Set("Access-Control-Max-Age", "86400")
 }
 
@@ -174,6 +192,11 @@ func (s *sessionStore) handleCreate(w http.ResponseWriter, r *http.Request) {
 	ext, err := normalizeExtFromFilename(req.Filename)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+	if free, ferr := freeBytes(s.cfg.OriginalsDir); ferr == nil && free < 2*req.TotalSize+s.cfg.MinFreeBytes {
+		log.Printf("upload rejected: free=%d need=%d", free, 2*req.TotalSize+s.cfg.MinFreeBytes)
+		writeJSON(w, http.StatusInsufficientStorage, errorResponse{Error: "на сервере не хватает места для такого файла"})
 		return
 	}
 	id, err := randomID()

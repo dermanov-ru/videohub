@@ -40,7 +40,7 @@ services:
     environment:
       UPLOAD_LISTEN: ":8090"
       UPLOAD_ORIGINALS_DIR: /app/public/storage/originals
-      UPLOAD_MAX_BYTES: "2147483648"
+      UPLOAD_MAX_BYTES: "3221225472"
       UPLOAD_CORS_ALLOW_ORIGIN: '*'
     volumes:
       - .:/app

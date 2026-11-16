@@ -8,3 +8,8 @@ public/storage/thumbnails/*
 !public/storage/originals/.gitkeep
 !public/storage/hls/.gitkeep
 !public/storage/thumbnails/.gitkeep
+worker/__pycache__
+.github
+deploy
+.env
+.cursor

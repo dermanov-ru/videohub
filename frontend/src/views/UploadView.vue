@@ -39,6 +39,7 @@
         <div v-if="message" class="alert" :class="messageOk ? 'status' : 'error'">
           <p>{{ message }}</p>
         </div>
+        <LoginGate>
         <form class="upload-form form" @submit.prevent="onSubmit">
           <label>
             Название
@@ -74,6 +75,7 @@
             </button>
           </div>
         </form>
+        </LoginGate>
       </div>
     </div>
   </section>
@@ -85,6 +87,7 @@ import { useRouter } from 'vue-router';
 import type { AppConfig, Category } from '@/types';
 import { getCategories, getConfig, invalidateFeedListCache } from '@/lib/api';
 import { registerStoredUpload, uploadChunked } from '@/lib/upload';
+import LoginGate from '@/components/LoginGate.vue';
 
 const router = useRouter();
 const config = ref<AppConfig | null>(null);

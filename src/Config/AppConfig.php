@@ -20,6 +20,7 @@ final readonly class AppConfig
         public ?string $uploadServicePublicUrl,
         public bool $cdnEnabled,
         public ?string $cdnPublicUrl,
+        public ?string $authApiUrl,
     ) {
     }
 
@@ -35,6 +36,12 @@ final readonly class AppConfig
         $cdnUrl = ($cdnRaw === false || trim((string) $cdnRaw) === '')
             ? null
             : rtrim(trim((string) $cdnRaw), '/');
+
+        // Вход через Telegram-бота живёт в api.dermanov.ru; запись на edge закрыта forward_auth.
+        $authRaw = getenv('AUTH_API_PUBLIC_URL');
+        $authUrl = ($authRaw === false || trim((string) $authRaw) === '')
+            ? null
+            : rtrim(trim((string) $authRaw), '/');
 
         return new self(
             mysqlHost: (string) (getenv('MYSQL_HOST') ?: 'mysql'),
@@ -52,6 +59,7 @@ final readonly class AppConfig
             uploadServicePublicUrl: $uploadUrl,
             cdnEnabled: $cdnEnabled,
             cdnPublicUrl: $cdnUrl,
+            authApiUrl: $authUrl,
         );
     }
 

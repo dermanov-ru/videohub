@@ -367,6 +367,17 @@ docker compose run --rm --user root app chown -R 1000:1000 /app/data /app/public
 - Нет авторизации, CDN и object storage.
 - Нет adaptive bitrate ladder, генерируется один HLS-вариант.
 
+## Прод
+
+С ноября 2026 videohub живёт на отдельной VM домашнего Proxmox (`10.10.40.10`, своя изолированная сеть). TLS, домен и проверка входа — на Caddy (edge).
+
+- **Вход и запись.** Смотреть может любой. Загрузка (`/uploader/*`, `/upload_register.php`, `/api/upload`) — только после входа через Telegram-бота `api.dermanov.ru`, не больше 5 загрузок в сутки на человека. Админка (`/api/admin/*`) — только владелец. Проверяет edge: `forward_auth` в `api.dermanov.ru/v1/auth/check`; фронт шлёт токен заголовком `Authorization: Bearer …` (`frontend/src/lib/auth.ts`).
+- **Загрузчик** открыт под тем же доменом: `https://videohub.dermanov.ru/uploader/` (`UPLOAD_SERVICE_PUBLIC_URL`).
+- **Лимиты.** Файл до 3 ГБ. Загрузчик отказывает (507), если свободного места меньше 2× размера файла + 2 ГБ (`UPLOAD_MIN_FREE_BYTES`). Контейнеры с лимитами CPU и памяти (`docker-compose.prod.yml`), воркер с ffmpeg — 2 CPU и 2 ГБ.
+- **Код в образах**, с хоста монтируются только данные (`$VIDEOHUB_DATA`: `storage`, `mysql`, `rabbitmq`, `.env`). Наружу опубликованы только 8104 и 8105 на адресе VM, туда пускает только edge.
+- **Выкладка.** Push в `master` запускает `.github/workflows/deploy.yml` на self-hosted runner VM (метка `videohub-deploy`): `deploy/release.sh` собирает образы с тегом коммита, гоняет юнит-тесты, поднимает, мигрирует, проверяет `/health.php`, `/api/config`, `/healthz` и при провале возвращает прошлый тег. Из форков ничего не запускается: в workflow нет триггеров `pull_request`, в настройках репозитория включено подтверждение запусков от внешних участников.
+- **Откат руками:** `sudo -u deploy /srv/videohub-deploy/release.sh --rollback [<тег>]` на VM.
+
 ## Как Развивать До Production
 
 - Хранить оригиналы и HLS в object storage.
